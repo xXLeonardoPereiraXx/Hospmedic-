@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-tema="{{ tema }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,21 +11,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
 </head>
 <body>
-  <div class="topo">
-    <div class="marca">
-      <img src="{{ url_for('static', filename='hospmedic-simbolo-claro.png') }}"
-           alt="HospMedic — Produtos Hospitalares">
-      <span class="divisor"></span>
-      <span class="produto">
-        <span class="sigla">HBI</span>
-        <span class="full">HospMedic · Bid Intelligence</span>
-      </span>
-    </div>
-    <div class="sessao">
-      <span>{{ usuario }}</span>
-      <a href="{{ url_for('logout') }}">Sair</a>
-    </div>
-  </div>
+  {% include "_topo.html" %}
 
   <div class="wrap">
     <div class="cartao">

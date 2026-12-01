@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-tema="{{ tema }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HBI · Configurações</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+</head>
+<body>
+  {% include "_topo.html" %}
+
+  <div class="wrap">
+    {% with mensagens = get_flashed_messages(with_categories=true) %}
+      {% for categoria, msg in mensagens %}
+        <div class="flash {{ categoria }}">{{ msg }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <h1 class="titulo-pagina">Configurações</h1>
+
+    <div class="cartao">
+      <h2>Aparência</h2>
+      <p class="sub">Vale para este computador.</p>
+      <form method="post" action="{{ url_for('configurar_tema') }}" class="opcoes-tema">
+        <input type="hidden" name="voltar" value="{{ url_for('configuracoes') }}">
+        <label class="opcao-tema {{ 'ativa' if tema == 'claro' }}">
+          <input type="radio" name="tema" value="claro" {{ 'checked' if tema == 'claro' }}
+                 onchange="this.form.submit()">
+          <span class="amostra amostra-claro" aria-hidden="true"><i></i><i></i></span>
+          Claro
+        </label>
+        <label class="opcao-tema {{ 'ativa' if tema == 'escuro' }}">
+          <input type="radio" name="tema" value="escuro" {{ 'checked' if tema == 'escuro' }}
+                 onchange="this.form.submit()">
+          <span class="amostra amostra-escuro" aria-hidden="true"><i></i><i></i></span>
+          Escuro
+        </label>
+        <noscript><button class="btn" type="submit">Aplicar</button></noscript>
+      </form>
+    </div>
+
+    <div class="cartao">
+      <h2>Pasta do servidor</h2>
+      <p class="sub">O histórico continua neste computador. Com a pasta configurada, cada análise
+        também é copiada para o servidor, na pasta com o seu nome, para a equipe acessar.</p>
+      <form method="post" class="form-config">
+        <label for="pasta">Pasta do servidor</label>
+        <input type="text" id="pasta" name="pasta_servidor" value="{{ cfg.pasta_servidor }}"
+               placeholder="\\servidor\Licitacoes\HBI">
+        <p class="ajuda">Caminho de rede (ex.: <code>\\servidor\Licitacoes\HBI</code>) ou unidade
+          mapeada (ex.: <code>Z:\HBI</code>). Deixe em branco para não copiar.</p>
+
+        <label for="colab">Seu nome (nome da sua pasta no servidor)</label>
+        <input type="text" id="colab" name="colaborador" value="{{ cfg.colaborador }}">
+        <p class="ajuda">Cada colaborador grava só na própria pasta: ninguém sobrescreve o trabalho
+          de outro.</p>
+
+        <div class="acoes acoes-config">
+          <button class="btn" type="submit">Testar e salvar</button>
+          <a class="btn secundario" href="{{ url_for('index') }}">Voltar</a>
+        </div>
+      </form>
+    </div>
+
+    <div class="cartao">
+      <h2>Como fica no servidor</h2>
+      <div class="exemplo-pasta">
+        {{ cfg.pasta_servidor or "\\servidor\Licitacoes\HBI" }}\{{ cfg.colaborador }}\<br>
+        &nbsp;&nbsp;indice.csv &nbsp;<span class="ajuda">(lista de todas as suas análises — abre no Excel)</span><br>
+        &nbsp;&nbsp;2026-11\<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;2026-11-25 09h15 - PE 43-2026 - Ourizona PR\<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PE 43-2026 - Ourizona PR.pdf<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PE 43-2026 - Ourizona PR - planilha.xlsx<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PE 43-2026 - Ourizona PR - espelho.pdf<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;PE 43-2026 - Ourizona PR - relatorio.txt
+      </div>
+      <p class="ajuda">Se o servidor estiver fora do ar, a análise fica salva neste computador e a
+        tela do resultado oferece "Copiar de novo para o servidor".</p>
+    </div>
+  </div>
+  <div class="rodape">
+    <div class="barra"></div>
+    HospMedic — Produtos Hospitalares · HBI Bid Intelligence
+  </div>
+
+</body>
+</html>

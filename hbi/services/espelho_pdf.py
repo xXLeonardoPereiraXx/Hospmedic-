@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from hbi import __version__
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -77,7 +78,9 @@ def _tabela_info(edital: Edital) -> Table:
         local = f"Sim: {lr.get('tipo', '')}"
     else:
         local = "Não identificado no edital"
-    if edital.itens:
+    if getattr(edital, "somente_quantidades", False):
+        valor = f"sem preço por item no edital ({len(edital.itens)} itens, só quantidades)"
+    elif edital.itens:
         valor = f"R$ {float_para_brl(edital.soma_itens)} (soma dos {len(edital.itens)} itens)"
     elif edital.valor_total_estimado is not None:
         valor = f"R$ {float_para_brl(edital.valor_total_estimado)} (referência informada no edital)"
@@ -168,10 +171,15 @@ def _tabela_criterios(criterios) -> Table:
 
 def _rodape(canvas, doc):
     canvas.saveState()
+    if getattr(doc, "_hbi_ocr", False):
+        canvas.setFont("Helvetica-Bold", 8)
+        canvas.setFillColor(VERMELHO)
+        canvas.drawCentredString(105 * mm, 5.5 * mm,
+                                 "EDITAL LIDO POR OCR - conferir item a item no PDF original")
     canvas.setFont("Helvetica", 7.5)
     canvas.setFillColor(CINZA)
     canvas.drawString(15 * mm, 10 * mm,
-                      "HBI - HospMedic Bid Intelligence | Análise automática: "
+                      f"HBI v{__version__} - HospMedic Bid Intelligence | Análise automática: "
                       "a decisão de participar exige revisão humana.")
     canvas.drawRightString(195 * mm, 10 * mm,
                            f"Gerado em {datetime.now():%d/%m/%Y %H:%M} | página {doc.page}")
@@ -179,6 +187,45 @@ def _rodape(canvas, doc):
     canvas.setLineWidth(1.2)
     canvas.line(15 * mm, 14 * mm, 195 * mm, 14 * mm)
     canvas.restoreState()
+
+
+VERMELHO = colors.HexColor("#b42318")
+
+
+def _faixa_ocr(edital: Edital) -> list:
+    """Faixa vermelha no topo quando houve OCR (ou páginas que não foram lidas)."""
+    from hbi.models.edital import _faixas_de_paginas
+    from hbi.modules.ocr import AVISO_LONGO
+
+    blocos = []
+    if getattr(edital, "somente_quantidades", False):
+        blocos.append((
+            "LEITURA SÓ DE ITENS E QUANTIDADES (opção marcada pelo usuário)",
+            f"O edital não traz preço por item. Foram lidos item, descrição e a quantidade da "
+            f"coluna \"{edital.coluna_quantidade or 'não identificada'}\". Sem preço não há "
+            "conferência automática pela conta quantidade × valor: confira no PDF a coluna de "
+            "quantidade e as descrições. Os valores ficam em branco na planilha."))
+    if getattr(edital, "paginas_ocr", None) and edital.lido_por_ocr:
+        blocos.append((f"ATENÇÃO: EDITAL LIDO POR OCR (páginas "
+                       f"{_faixas_de_paginas(edital.paginas_ocr)})", AVISO_LONGO))
+    if getattr(edital, "paginas_sem_ocr", None):
+        blocos.append((f"PÁGINAS NÃO LIDAS ({_faixas_de_paginas(edital.paginas_sem_ocr)})",
+                       "Estão como imagem ou com fonte ilegível e o OCR não está disponível "
+                       "neste computador. Itens e exigências dessas páginas podem estar "
+                       "faltando nesta análise."))
+    out = []
+    branco = ParagraphStyle("ob", parent=TXT, textColor=colors.white, fontSize=9.2, leading=12)
+    titulo = ParagraphStyle("ot", parent=branco, fontName="Helvetica-Bold", fontSize=11.5,
+                            leading=14)
+    for tit, corpo in blocos:
+        t = Table([[_p(tit, titulo)], [_p(corpo, branco)]], colWidths=[180 * mm])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), VERMELHO),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, 0), 7), ("BOTTOMPADDING", (0, -1), (-1, -1), 8),
+        ]))
+        out += [t, Spacer(1, 8)]
+    return out
 
 
 def gerar_pdf_espelho(edital: Edital, destino: str | Path,
@@ -201,6 +248,9 @@ def gerar_pdf_espelho(edital: Edital, destino: str | Path,
         _p("Espelho de Critérios", TITULO),
         _p(nome_exibido or Path(edital.origem).name, SUB),
         Spacer(1, 8),
+    ]
+    h += _faixa_ocr(edital)
+    h += [
         _p("Informações gerais", H2),
         _tabela_info(edital),
         _p("Condições comerciais", H2),
@@ -238,5 +288,6 @@ def gerar_pdf_espelho(edital: Edital, destino: str | Path,
             h.append(_p(f"{cat} ({achados} de {len(cs)} encontrados)", H2))
             h.append(_tabela_criterios(cs))
 
+    doc._hbi_ocr = edital.lido_por_ocr
     doc.build(h, onFirstPage=_rodape, onLaterPages=_rodape)
     return destino

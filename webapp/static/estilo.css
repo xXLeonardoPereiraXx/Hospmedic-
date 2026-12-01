@@ -33,6 +33,82 @@
   --acento-claro: #eaeff7;   /* fundos de estado (hover/seleção) */
 
   --sombra: 0 1px 3px rgba(32, 55, 99, .08), 0 8px 24px rgba(32, 55, 99, .07);
+
+  /* --- Superfícies e estados (1.1.5: em variáveis para o tema escuro) --- */
+  --acento-texto: #16264a;   /* texto em botão secundário e destaques */
+  --destaque:     #203763;   /* títulos de etapa e marca no login */
+  --topo-1:       #203763;
+  --topo-2:       #16264a;
+  --campo-fundo:  #fafbfd;   /* área de upload, células do diagnóstico */
+  --hover:        #f3f5f8;
+  --radio-borda:  #9aa6b6;
+  --radio-fundo:  #ffffff;
+  --input-fundo:  #ffffff;
+  --input-borda:  #c9d1dc;
+  --relatorio-fundo: #16264a;
+  --relatorio-tinta: #dce4f0;
+  --login-centro: #ffffff;
+  --login-borda:  #e2e7ee;
+  --sucesso:        #1e6b3a;
+  --sucesso-fundo:  #e7f5ec;
+  --sucesso-borda:  #bfe3cb;
+  --aviso-tinta:    #8a5300;
+  --aviso-fundo:    #fff4e0;
+  --aviso-borda:    #f0d6a8;
+  --aviso-forte:    #b26b00;
+  --aviso-texto:    #4a2e00;
+  --nogo-borda:     #eec3c1;
+  --nogo-texto:     #5c1a14;
+}
+
+/* ---- Tema escuro (Configurações → Aparência) ----
+   Mesma marca: o azul vira fundo, o verde continua o verde do GO e da barra
+   do topo. Contraste dos textos ≥ 4,5:1 sobre os cartões. */
+[data-tema="escuro"] {
+  color-scheme: dark;
+  --tinta:        #e3e9f3;
+  --tinta-suave:  #9eadc6;
+  --papel:        #0e1524;
+  --papel-branco: #162033;
+  --linha:        #2b3a56;
+
+  --go:           #93cc45;
+  --go-fundo:     #1d2c12;
+  --atencao:      #f0b54a;
+  --atencao-fundo:#33270f;
+  --nogo:         #f2918b;
+  --nogo-fundo:   #3a1b1c;
+
+  --acento:       #3d6fc9;
+  --acento-escuro:#305cb0;
+  --acento-claro: #1d2b45;
+  --acento-texto: #c6d5f2;
+  --destaque:     #a9c1ee;
+  --topo-1:       #16264a;
+  --topo-2:       #0c1426;
+
+  --campo-fundo:  #121b2c;
+  --hover:        #1e2a42;
+  --radio-borda:  #6f7e98;
+  --radio-fundo:  #0e1524;
+  --input-fundo:  #0f1828;
+  --input-borda:  #34445f;
+  --relatorio-fundo: #0a101d;
+  --relatorio-tinta: #d6deeb;
+  --login-centro: #1a2540;
+  --login-borda:  #0a101d;
+  --sucesso:        #8fd6a5;
+  --sucesso-fundo:  #12301f;
+  --sucesso-borda:  #245c3a;
+  --aviso-tinta:    #f2c46b;
+  --aviso-fundo:    #33270f;
+  --aviso-borda:    #5c4517;
+  --aviso-forte:    #c98a1c;
+  --aviso-texto:    #f6dfb3;
+  --nogo-borda:     #6b2c2a;
+  --nogo-texto:     #f6cfcc;
+
+  --sombra: 0 1px 3px rgba(0, 0, 0, .35), 0 8px 24px rgba(0, 0, 0, .25);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -51,7 +127,7 @@ body {
 /* ---- Barra superior ---- */
 .topo {
   /* gradiente 2 do manual de marca */
-  background: linear-gradient(100deg, var(--marca-azul) 0%, var(--azul-escuro) 100%);
+  background: linear-gradient(100deg, var(--topo-1) 0%, var(--topo-2) 100%);
   color: #e8edf5;
   padding: 12px 24px;
   display: flex;
@@ -105,25 +181,50 @@ body {
   text-align: center;
   cursor: pointer;
   transition: border-color .15s, background .15s;
-  background: #fafbfd;
+  background: var(--campo-fundo);
 }
 .dropzone:hover, .dropzone.ativo { border-color: var(--acento); background: var(--acento-claro); }
 .dropzone .icone { font-size: 26px; opacity: .5; }
 .dropzone .dz-texto { color: var(--tinta-suave); font-size: 13.5px; margin-top: 6px; }
-.dropzone .dz-arquivo { color: var(--acento-escuro); font-weight: 600; margin-top: 10px; }
+.dropzone .dz-arquivo { color: var(--acento-texto); font-weight: 600; margin-top: 10px; }
 .dropzone input[type=file] { display: none; }
 
 /* ---- Escolha de modo (segmentado) ---- */
-.modos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.modos { display: grid; grid-template-columns: 1fr; gap: 2px; }
 .modo-op { position: relative; }
 .modo-op input { position: absolute; opacity: 0; }
 .modo-op label {
-  display: block; border: 1.5px solid var(--linha); border-radius: 9px;
-  padding: 14px 16px; cursor: pointer; transition: border-color .15s, background .15s;
-  font-weight: 600; font-size: 14px;
+  display: inline-flex; align-items: center; gap: 10px; border-radius: 6px;
+  padding: 7px 8px 7px 4px; cursor: pointer; transition: background .15s;
+  font-weight: 500; font-size: 14px; position: relative; color: var(--tinta);
 }
-.modo-op label .desc { display: block; font-weight: 400; font-size: 12.5px; color: var(--tinta-suave); margin-top: 3px; }
-.modo-op input:checked + label { border-color: var(--acento); background: var(--acento-claro); box-shadow: inset 0 0 0 1px var(--acento); }
+.modo-op label:hover { background: var(--hover); }
+/* bolinha de seleção */
+.modo-op label::before {
+  content: ""; width: 15px; height: 15px; border-radius: 50%; flex: none;
+  border: 1.5px solid var(--radio-borda); background: var(--radio-fundo); box-sizing: border-box;
+}
+.modo-op input:checked + label { font-weight: 700; }
+.modo-op input:checked + label::before { border: 4.5px solid var(--acento); }
+.modo-op input:focus-visible + label { outline: 2px solid var(--acento); outline-offset: 1px; }
+/* "i" com a explicação do modo (passar o mouse ou focar com Tab) */
+.modo-op .info {
+  margin-left: 2px; flex: none; width: 18px; height: 18px; border-radius: 50%;
+  border: 1.5px solid var(--tinta-suave); color: var(--tinta-suave);
+  font: italic 700 11px/15px Georgia, serif; text-align: center; cursor: help;
+}
+.modo-op .info:hover, .modo-op .info:focus { border-color: var(--acento); color: var(--acento); outline: none; }
+.modo-op .tip {
+  display: none; position: absolute; z-index: 5; left: calc(100% - 26px); top: calc(100% + 2px);
+  width: 340px; max-width: 70vw; padding: 10px 12px; border-radius: 8px;
+  background: #1f2d44; color: #fff; font-weight: 400; font-size: 12.5px; line-height: 1.45;
+  box-shadow: 0 6px 18px rgba(0,0,0,.18);
+}
+.modo-op .tip::before {
+  content: ""; position: absolute; top: -5px; left: 9px; width: 10px; height: 10px;
+  background: #1f2d44; transform: rotate(45deg);
+}
+.modo-op .info:hover + .tip, .modo-op .info:focus + .tip { display: block; }
 
 /* ---- Botões ---- */
 .btn {
@@ -134,7 +235,7 @@ body {
 }
 .btn:hover { background: var(--acento-escuro); }
 .btn.bloco { width: 100%; justify-content: center; margin-top: 8px; }
-.btn.secundario { background: transparent; color: var(--acento-escuro); border: 1.5px solid var(--linha); }
+.btn.secundario { background: transparent; color: var(--acento-texto); border: 1.5px solid var(--linha); }
 .btn.secundario:hover { background: var(--acento-claro); border-color: var(--acento); }
 
 /* ---- Veredito (selo) ---- */
@@ -154,7 +255,7 @@ body {
 /* ---- Painel de diagnóstico (extração) ---- */
 .diag { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 20px 0; }
 .diag .celula {
-  background: #fafbfd; border: 1px solid var(--linha); border-radius: 8px;
+  background: var(--campo-fundo); border: 1px solid var(--linha); border-radius: 8px;
   padding: 14px 16px;
 }
 .diag .rotulo { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--tinta-suave); }
@@ -164,7 +265,7 @@ body {
 
 /* ---- Relatório (texto monoespaçado) ---- */
 .relatorio {
-  background: var(--azul-escuro); color: #dce4f0;
+  background: var(--relatorio-fundo); color: var(--relatorio-tinta);
   border-radius: 9px; padding: 20px 22px;
   font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
   font-size: 12.5px; line-height: 1.7;
@@ -181,13 +282,15 @@ body {
 
 /* ---- Mensagens flash ---- */
 .flash { padding: 12px 16px; border-radius: 8px; margin-bottom: 18px; font-size: 13.5px; font-weight: 500; }
-.flash.erro { background: var(--nogo-fundo); color: var(--nogo); border: 1px solid #eec3c1; }
+.flash.erro { background: var(--nogo-fundo); color: var(--nogo); border: 1px solid var(--nogo-borda); }
+.flash.sucesso { background: var(--sucesso-fundo); color: var(--sucesso); border: 1px solid var(--sucesso-borda); }
+.flash.aviso { background: var(--aviso-fundo); color: var(--aviso-tinta); border: 1px solid var(--aviso-borda); }
 
 /* ---- Login ---- */
 .login-tela {
   min-height: 100vh; display: grid; place-items: center; padding: 24px;
   /* gradiente 3 do manual: cinza claro com centro luminoso */
-  background: radial-gradient(ellipse at 50% 38%, #ffffff 0%, var(--papel) 68%, #e2e7ee 100%);
+  background: radial-gradient(ellipse at 50% 38%, var(--login-centro) 0%, var(--papel) 68%, var(--login-borda) 100%);
 }
 .login-caixa { width: 100%; max-width: 380px; }
 .login-caixa .marca-grande { text-align: center; margin-bottom: 22px; }
@@ -197,14 +300,14 @@ body {
   letter-spacing: .02em;
 }
 .login-caixa .marca-grande .produto strong {
-  color: var(--marca-azul); font-weight: 700; letter-spacing: .06em;
+  color: var(--destaque); font-weight: 700; letter-spacing: .06em;
 }
 /* filete verde da marca no topo do cartão de login */
 .login-caixa .cartao { border-top: 3px solid var(--marca-verde); }
 .input-txt {
   width: 100%; padding: 12px 14px; border: 1.5px solid var(--linha);
   border-radius: 8px; font-size: 15px; font-family: inherit; color: var(--tinta);
-  transition: border-color .15s;
+  background: var(--input-fundo); transition: border-color .15s;
 }
 .input-txt:focus { outline: none; border-color: var(--acento); box-shadow: 0 0 0 3px rgba(32,55,99,.14); }
 
@@ -247,7 +350,7 @@ body {
   100% { left: 100%; }
 }
 .progresso .etapa {
-  margin: 16px 0 4px; font-weight: 600; color: var(--marca-azul); font-size: 14.5px;
+  margin: 16px 0 4px; font-weight: 600; color: var(--destaque); font-size: 14.5px;
 }
 .progresso .aviso { color: var(--tinta-suave); font-size: 13px; margin: 0; }
 
@@ -267,8 +370,94 @@ body {
 .acoes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .acoes .btn { margin: 0; }
 tr.clicavel { cursor: pointer; }
-tr.clicavel:hover td { background: var(--fundo-suave, #f3f6fa); }
+tr.clicavel:hover td { background: var(--hover); }
 .hist td a { color: inherit; text-decoration: none; font-weight: 600; }
 .hist td a:hover { text-decoration: underline; }
-.aviso { background: #fff4e5; border-left: 3px solid #b54708; padding: 10px 12px;
+.aviso { background: var(--aviso-fundo); border-left: 3px solid var(--aviso-forte); padding: 10px 12px;
          border-radius: 6px; margin: 10px 0; font-size: 14px; }
+
+/* Aviso de edital lido por OCR: forte de propósito — a leitura pede conferência. */
+.alerta-ocr { background: var(--nogo-fundo); border: 2px solid var(--nogo);
+  color: var(--nogo-texto); border-radius: 10px; padding: 14px 16px; margin: 16px 0; font-size: 14px; }
+.alerta-ocr strong:first-child { display: block; color: var(--nogo); font-size: 15.5px; margin-bottom: 6px; }
+.alerta-ocr p { margin: 6px 0 0; line-height: 1.45; }
+
+/* Versão do HBI no topo (para saber qual versão está rodando). */
+.versao { opacity: .7; font-size: .85em; margin-left: 6px; white-space: nowrap; }
+.versao-login { text-align: center; opacity: .6; font-size: 12px; margin: 12px 0; }
+
+.dica-modo { font-size: 12.5px; color: var(--tinta-suave); margin: 8px 2px 0; }
+
+/* Leitura só de quantidades / sugestão: aviso âmbar (pede conferência). */
+.alerta-qtd { background: var(--aviso-fundo); border: 2px solid var(--aviso-forte); color: var(--aviso-texto); border-radius: 10px;
+  padding: 14px 16px; margin: 16px 0; font-size: 14px; }
+.alerta-qtd strong:first-child { display: block; color: var(--aviso-tinta); font-size: 15px; margin-bottom: 6px; }
+.alerta-qtd p { margin: 6px 0 0; line-height: 1.45; }
+
+/* Pasta do servidor (cópia compartilhada das análises) */
+.servidor-status { font-size: 13.5px; margin: 14px 0 0; padding: 10px 14px; border-radius: 8px; }
+.servidor-status.ok { background: var(--sucesso-fundo); color: var(--sucesso); word-break: break-all; }
+.servidor-status.falha { background: var(--aviso-fundo); color: var(--aviso-tinta); }
+.servidor-status form { display: inline; }
+.form-config label { display: block; font-weight: 600; font-size: 14px; margin: 16px 0 6px; }
+.form-config input[type=text] { width: 100%; padding: 10px 12px; border: 1px solid var(--input-borda);
+  border-radius: 8px; font: inherit; color: var(--tinta); background: var(--input-fundo); }
+.form-config .ajuda { font-size: 12.5px; color: var(--tinta-suave); margin: 6px 0 0; }
+.exemplo-pasta { font-family: Consolas, monospace; font-size: 12.5px; background: var(--hover);
+  padding: 10px 12px; border-radius: 8px; line-height: 1.6; overflow-x: auto; }
+
+/* 1.1.2 — pontos a conferir (substitui o selo CONFIAVEL/REVISAR da extração) */
+.a-conferir { margin: 6px 0 0; padding-left: 20px; line-height: 1.45; }
+.a-conferir li { margin: 3px 0; }
+
+/* ---- 1.1.5: engrenagem de configurações, faixa da análise em andamento,
+   página de configurações (aparência) ---- */
+.topo .sessao a.icone-config {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: 8px; color: #c9d5ea;
+}
+.topo .sessao a.icone-config:hover { background: rgba(255,255,255,.12); color: #fff; text-decoration: none; }
+.topo .sessao a.icone-config svg { transition: transform .4s; }
+.topo .sessao a.icone-config:hover svg { transform: rotate(60deg); }
+
+.faixa-tarefa {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 9px 24px; font-size: 13.5px;
+  background: var(--acento-claro); color: var(--tinta); border-bottom: 1px solid var(--linha);
+}
+.faixa-tarefa .etapa { color: var(--tinta-suave); }
+.faixa-tarefa a { margin-left: auto; font-weight: 700; color: var(--acento-texto); }
+.faixa-tarefa.pronto { background: var(--go-fundo); }
+.faixa-tarefa.pronto a { color: var(--go); }
+.faixa-tarefa.erro { background: var(--nogo-fundo); }
+.faixa-tarefa.erro a { color: var(--nogo); }
+.ponto-animado {
+  width: 9px; height: 9px; border-radius: 50%; background: var(--marca-verde); flex: none;
+  animation: pulsa 1.2s ease-in-out infinite;
+}
+@keyframes pulsa { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+
+.titulo-pagina { font-size: 22px; font-weight: 700; margin: 0 0 18px; }
+.opcoes-tema { display: flex; gap: 14px; flex-wrap: wrap; }
+.opcao-tema {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer;
+  padding: 10px 10px 8px; border: 1.5px solid var(--linha); border-radius: 10px;
+  font-weight: 600; font-size: 13.5px; min-width: 120px;
+}
+.opcao-tema:hover { border-color: var(--acento); }
+.opcao-tema.ativa { border-color: var(--acento); box-shadow: 0 0 0 2px var(--acento); }
+.opcao-tema input { position: absolute; opacity: 0; pointer-events: none; }
+.opcao-tema:focus-within { outline: 2px solid var(--acento); outline-offset: 2px; }
+.amostra {
+  display: block; width: 100px; height: 58px; border-radius: 6px; overflow: hidden;
+  border: 1px solid var(--linha); position: relative;
+}
+.amostra i { position: absolute; left: 0; right: 0; display: block; }
+.amostra i:first-child { top: 0; height: 12px; background: #203763; border-bottom: 2px solid #649A06; }
+.amostra i:last-child { left: 12px; right: 12px; top: 22px; bottom: 10px; border-radius: 3px; }
+.amostra-claro { background: #eef1f4; }
+.amostra-claro i:last-child { background: #ffffff; border: 1px solid #d5dbe4; }
+.amostra-escuro { background: #0e1524; }
+.amostra-escuro i:first-child { background: #16264a; }
+.amostra-escuro i:last-child { background: #162033; border: 1px solid #2b3a56; }
+.acoes-config { margin-top: 18px; }

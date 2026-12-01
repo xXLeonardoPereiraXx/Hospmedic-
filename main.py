@@ -31,6 +31,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("pdf", help="Caminho do edital em PDF.")
     parser.add_argument("--out", help="Caminho da planilha de saída (.xlsx).")
     parser.add_argument(
+        "--somente-quantidades", action="store_true",
+        help="Edital sem preço por item: lê só item, descrição e a quantidade a ser contratada.",
+    )
+    parser.add_argument(
         "--relatorio",
         help="Caminho para salvar o relatório em .txt (opcional).",
     )
@@ -59,7 +63,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # --- Pipeline completo ---------------------------------------------------
     destino = Path(args.out) if args.out else settings.OUTPUT_DIR / (pdf.stem + ".xlsx")
-    edital = pipeline.processar_edital(pdf, destino)
+    edital = pipeline.processar_edital(pdf, destino,
+                                       somente_quantidades=args.somente_quantidades)
 
     texto = report.montar_relatorio(edital)
     print("\n" + texto)

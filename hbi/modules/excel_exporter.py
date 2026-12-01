@@ -64,6 +64,20 @@ def _mapa_colunas(ws) -> dict[str, int]:
     return mapa
 
 
+def _aviso_ocr(ws, edital, cab: int) -> None:
+    """Faixa vermelha acima do cabeçalho: a planilha veio de leitura por OCR."""
+    from hbi.models.edital import _faixas_de_paginas
+    from hbi.modules.ocr import AVISO_CURTO
+
+    linha = max(1, cab - 1)   # linha vazia logo acima do cabeçalho do modelo
+    cel = ws.cell(row=linha, column=1,
+                  value=f"⚠ {AVISO_CURTO} (páginas {_faixas_de_paginas(edital.paginas_ocr)})")
+    cel.font = Font(bold=True, color="FFFFFF", size=12)
+    cel.fill = PatternFill("solid", start_color="B42318")
+    for c in range(2, 16):
+        ws.cell(row=linha, column=c).fill = PatternFill("solid", start_color="B42318")
+
+
 def exportar(edital: Edital, destino: str | Path) -> Path:
     """Preenche a planilha-modelo com os itens do edital e salva em ``destino``.
 
@@ -129,6 +143,19 @@ def exportar(edital: Edital, destino: str | Path) -> Path:
 
     primeira = linha
     alerta = PatternFill("solid", start_color="FFF2CC")  # amarelo suave
+    alerta_ocr = PatternFill("solid", start_color="FFC7CE")  # vermelho claro
+    paginas_ocr = set(getattr(edital, "paginas_ocr", None) or [])
+    if edital.itens_ocr:
+        _aviso_ocr(ws, edital, cab)
+    sem_preco = getattr(edital, "somente_quantidades", False)
+    if sem_preco and not edital.itens_ocr:
+        aviso = ws.cell(row=max(1, cab - 1), column=1,
+                        value="⚠ Leitura só de itens e quantidades (edital sem preço por item): "
+                              f"quantidade da coluna \"{edital.coluna_quantidade}\". "
+                              "Valores em branco — preencher. Conferir no PDF.")
+        aviso.font = Font(bold=True, color="FFFFFF", size=11)
+        for c in range(1, 16):
+            ws.cell(row=max(1, cab - 1), column=c).fill = PatternFill("solid", start_color="B26B00")
     for it in edital.itens:
         # dados de entrada
         for campo, col in col_idx.items():
@@ -136,6 +163,8 @@ def exportar(edital: Edital, destino: str | Path) -> Path:
             if campo == "descricao":
                 # termos críticos da especificação saem em negrito e vermelho
                 valor = _descricao_destacada(valor)
+            if sem_preco and campo in ("valor_estimado", "valor_total"):
+                valor = None                      # sem preço no edital: em branco
             ws.cell(row=linha, column=col, value=valor)
         # zera defaults numéricos que alimentam as fórmulas (se ainda vazios)
         for c in (c_icms, c_frete, c_margem):
@@ -154,9 +183,21 @@ def exportar(edital: Edital, destino: str | Path) -> Path:
                     value=f"=({col_letter(c_o)}{linha}*{col_letter(c_h)}{linha})")
 
         confere = "OK" if it.confere_total(settings.TOLERANCIA_TOTAL) else "REVISAR"
+        if sem_preco:
+            confere = "SEM PREÇO" if it.quantidade else "CONFERIR (sem quantidade)"
+        if it.pagina in paginas_ocr:
+            # Lido de imagem: a conta pode fechar com um número lido errado.
+            confere = "CONFERIR (OCR)" if confere == "OK" else "REVISAR (OCR)"
+        if getattr(it, "descricao_divergente", False):
+            confere = "CONFERIR DESCRIÇÃO"
         cel = ws.cell(row=linha, column=col_confere, value=confere)
-        if confere != "OK":
+        if it.pagina in paginas_ocr:
+            cel.fill = alerta_ocr
+            cel.font = Font(bold=True, color="9C0006")
+        elif confere != "OK":
             cel.fill = alerta
+            if confere.startswith("CONFERIR"):
+                cel.font = Font(bold=True, color="9C5700")
         if col_lote and it.lote is not None:
             ws.cell(row=linha, column=col_lote, value=it.lote)
         linha += 1
@@ -174,6 +215,13 @@ def exportar(edital: Edital, destino: str | Path) -> Path:
         ws.cell(row=linha_tot, column=c_total_ed,
                 value=f"=SUM({col_letter(c_total_ed)}{primeira}:{col_letter(c_total_ed)}{ultima})")
         ws.cell(row=linha_tot, column=c_total_ed).font = Font(bold=True)
+
+    # Versão do HBI que gerou a planilha (linha 1, discreta, e propriedades).
+    from hbi import __version__
+    if ws.cell(row=1, column=1).value in (None, ""):
+        marca = ws.cell(row=1, column=1, value=f"Gerado pelo HBI v{__version__}")
+        marca.font = Font(size=8, italic=True, color="808080")
+    wb.properties.creator = f"HBI v{__version__}"
 
     destino.parent.mkdir(parents=True, exist_ok=True)
     wb.save(destino)

@@ -37,6 +37,7 @@ from hbi.utils.logger import get_logger
 
 log = get_logger(__name__)
 
+_PAGINA_X_DE_Y = re.compile(r"p[áa]g(?:ina|\.)?\s*\d+\s*(?:de|/)\s*\d+", re.I)
 _MONEY = re.compile(r"^\d{1,3}(?:\.\d{3})*,\d{2,4}$")
 
 # Papel de cada coluna pelo texto do cabeçalho (ordem = prioridade).
@@ -97,17 +98,35 @@ def _fronteiras(p):
     # Largura de referência: a maior que se repete 3+ vezes na página (as
     # linhas da tabela se repetem; fios decorativos de cabeçalho/rodapé, mais
     # largos que a tabela, aparecem uma ou duas vezes). Sem repetição, a maior.
+    # Moldura da página (de uma borda à outra do papel) não é tabela: numa
+    # página com uma linha só de tabela, ela "ganhava" da tabela (Ponta
+    # Grossa PE 171/2026, pág. 6: o item 10 se perdia).
+    cobertura = [(y, c, a, b) for y, c, a, b in cobertura
+                 if not (a <= 3 and b >= p.width - 3)]
     largas = sorted((c for _, c, _, _ in cobertura if c >= 0.4 * p.width), reverse=True)
     if not largas:
         return None
     ref = next((c for c in largas
                 if sum(1 for d in largas if abs(d - c) <= 0.02 * c) >= 3), largas[0])
     linhas = [(y, a, b) for y, c, a, b in cobertura if 0.85 * ref <= c <= 1.05 * ref]
+    # Réguas de cabeçalho/rodapé da página quase da largura da tabela: numa
+    # página com uma linha só de tabela, elas viravam a borda de cima e de
+    # baixo, a "tabela" ia de ponta a ponta da folha e as linhas de coluna
+    # (curtas, em proporção) não contavam (Quitandinha PE 44/2026, pág. 33:
+    # o item 263 se perdia). Borda de tabela encosta em linha vertical.
+    def encosta(y, a, b):
+        return any(a - 2 <= e["x0"] <= b + 2 and e["top"] <= y + 2 and e["bottom"] >= y - 2
+                   for e in vs)
+    while len(linhas) > 2 and not encosta(*linhas[0]):
+        linhas = linhas[1:]
+    while len(linhas) > 2 and not encosta(*linhas[-1]):
+        linhas = linhas[:-1]
     if len(linhas) < 2:
         return None
     ys = [y for y, _, _ in linhas]
     x0 = sorted(a for _, a, _ in linhas)[len(linhas) // 2]
     x1 = sorted(b for _, _, b in linhas)[len(linhas) // 2]
+    vs_todos = vs
     vs = [e for e in vs if x0 - 2 <= e["x0"] <= x1 + 2 and e["bottom"] > ys[0] and e["top"] < ys[-1]]
     if not vs:
         return None
@@ -116,12 +135,41 @@ def _fronteiras(p):
           if c >= 0.3 * alt]
     if len(xs) < 3:
         return None
+    # Célula aberta pela quebra de página: o item que continua da página
+    # anterior não tem borda de cima, e o que continua na seguinte não tem
+    # borda de baixo — mas as linhas das colunas vão até lá. Sem fechar essas
+    # células, o texto delas se perdia (Cincatarina PE 63/2026, item 1).
+    # só linhas de coluna encostadas na tabela (contínuas a partir dela)
+    colunas = hs_vs_por_x(vs_todos, xs)
+    if colunas:
+        topo, fundo = ys[0], ys[-1]
+        for e in sorted(colunas, key=lambda e: -e["bottom"]):
+            if e["bottom"] >= topo - 2 and e["top"] < topo:
+                topo = e["top"]
+        for e in sorted(colunas, key=lambda e: e["top"]):
+            if e["top"] <= fundo + 2 and e["bottom"] > fundo:
+                fundo = e["bottom"]
+        if topo < ys[0] - 3:
+            ys = [topo] + ys
+        if fundo > ys[-1] + 3:
+            ys = ys + [fundo]
     return ys, xs
 
 
+def hs_vs_por_x(vs, xs):
+    """Segmentos verticais que caem nas linhas de coluna da tabela."""
+    return [e for e in vs if any(abs(e["x0"] - x) <= 2 for x in xs)]
+
+
 def _faixas(p, ys, xs):
-    """Texto de cada célula, faixa a faixa."""
-    ws = p.extract_words(x_tolerance=3, y_tolerance=2)
+    """Texto de cada célula, faixa a faixa (sem a marca d'água rotacionada,
+    cujas letras se intercalam com as da célula: Cincatarina PE 63/2026)."""
+    from hbi.modules.pdf_reader import sem_marca_dagua
+
+    # x_tolerance 1,5: há PDFs sem caractere de espaço, com ~1,9 pt entre as
+    # palavras (Cascavel PE 148/2026: "COLETORDEURINAPEDIÁTRICO" com 3). No
+    # corpus, 1,5 não parte nenhuma palavra de verdade.
+    ws = sem_marca_dagua(p).extract_words(x_tolerance=1.5, y_tolerance=2)
     for a, b in zip(ys, ys[1:]):
         cel = defaultdict(list)
         for w in ws:
@@ -154,6 +202,10 @@ def _mapa_colunas(textos, larguras=None):
             if i in m.values() or not T:
                 continue
             if papel == "unit" and "TOTAL" in J:
+                continue
+            # "Qtd. Total" é quantidade, não valor total (Prudentópolis PE 134/2026)
+            if papel == "total" and re.search(r"QUANT|QTD|QTDE|QNT", J) \
+                    and not re.search(r"VALOR|PRE[ÇC]O|R\$", J):
                 continue
             if papel == "und" and re.search(r"QUANT|QTD|QNT", J):
                 continue
@@ -224,9 +276,27 @@ def extrair_por_celulas(caminho) -> tuple[list[ItemEdital], int]:
         txt = " | ".join(t)
         if len("".join(t)) <= 40 and not any(_MONEY.match(x.replace("R$", "").strip()) for x in t):
             return re.sub(r"\d+", "#", txt)
+        # Cabeçalho longo com o número da página ("Protocolo n° 25.816.656-6
+        # Pregão Eletrônico nº 035/2026 ... EDITAL (página 18 de 64)", UEL):
+        # muda só o número da página, então não se repetia e virava órfã.
+        if _PAGINA_X_DE_Y.search(txt):
+            return re.sub(r"\d+", "#", txt)
         return txt
     rep = Counter(assinatura(t) for _, _, fs in paginas for t in {tuple(x) for x in fs})
     repetidas = {k for k, n in rep.items() if n >= 3}
+
+    def repetida(textos):
+        """Cabeçalho/rodapé repetido (a descartar)? Texto numa coluna só que
+        se repete em menos da metade das páginas é fim de descrição que
+        passou para a página seguinte — vários itens terminam igual ("USO.
+        COM REGISTRO NA ANVISA, EM CONFORMIDADE COM A LEGISLAÇÃO SANITÁRIA
+        VIGENTE.", Guarapuava PE 116/2026) — e não pode ser descartado."""
+        k = assinatura(textos)
+        if k not in repetidas:
+            return False
+        if sum(1 for t in textos if t) == 1 and rep[k] < 0.5 * len(paginas):
+            return False
+        return True
 
     brutos: list[dict] = []
     orfas = 0
@@ -237,9 +307,12 @@ def extrair_por_celulas(caminho) -> tuple[list[ItemEdital], int]:
         rel = lambda x: (x - xs[0]) / larg  # noqa: E731
         antes_do_primeiro = True
         for textos in faixas:
-            if assinatura(textos) in repetidas:
-                continue
+            # O cabeçalho de colunas vem antes do filtro de faixas repetidas:
+            # repetido em toda página, ele caía no filtro e a tabela inteira
+            # ficava sem cabeçalho (nenhum item).
             cm = _mapa_colunas(textos, [xs[k + 1] - xs[k] for k in range(len(xs) - 1)])
+            if not cm and repetida(textos):
+                continue
             if cm:
                 inv = {v: k for k, v in cm.items()}
                 cab = [(rel(xs[i]), rel(xs[i + 1]), inv.get(i)) for i in range(len(xs) - 1)]
@@ -318,3 +391,142 @@ def sequencia_ok(itens) -> bool:
     if not itens or itens[0].item != 1:
         return False
     return all(b.item == a.item + 1 or b.item == 1 for a, b in zip(itens, itens[1:]))
+
+
+# ======================================================================
+# Leitura só de itens e quantidades (opção marcada pelo usuário)
+# ======================================================================
+# Editais (ou ETP/TR) que trazem a tabela sem preço por item. Só roda quando
+# o usuário marca a opção na tela: a leitura normal não muda e não tenta
+# isto sozinha — sem preço não há a conta qtd × unitário = total para provar
+# que a linha foi lida certa, então quem decide usar é a pessoa.
+
+_QTD_CAB = r"QUANT|QTD|QTDE|QNT|QDE"
+# Coluna de quantidade que VALE para a compra (a "a ser contratada").
+_QTD_VALE = (r"A\s*SER|A\s*CONTRATAR|CONTRATAD|A\s*ADQUIRIR|ADQUIRID|A\s*REGISTRAR|"
+             r"REGISTRAD|SOLICITAD|ESTIMAD|PREVIST|PRETENDID|REQUISITAD|LICITAD|"
+             r"PEDID|DEMANDA|NECESS|ANUAL|TOTAL|M[ÁA]XIM|COMPRA")
+# Colunas de histórico ou de outro período, que NÃO valem.
+_QTD_NAO_VALE = (r"ANTERIOR|UTILIZAD|CONSUMID|CONSUMO|SALDO|ENTREGUE|EMPENHAD|"
+                 r"EXECUTAD|ATENDID|RECEBID|MENSAL|M[ÉE]DI|M[ÍI]NIM|HIST[ÓO]RIC|"
+                 r"[ÚU]LTIM|PASSAD|20\d\d")
+
+
+def escolher_coluna_qtd(nomes: list[str]) -> int | None:
+    """Índice da coluna de quantidade que vale, entre os títulos dados.
+
+    Uma só coluna de quantidade: é ela. Várias: descarta as de histórico
+    ("contrato anterior", "utilizada", "consumo", "mensal"...), prefere as
+    da compra ("a ser contratada", "a adquirir", "estimada", "total"...)
+    e, se ainda houver empate, fica com a mais à direita.
+    """
+    cand = [i for i, n in enumerate(nomes) if re.search(_QTD_CAB, n.upper())]
+    if len(cand) <= 1:
+        return cand[0] if cand else None
+    up = {i: nomes[i].upper() for i in cand}
+    validas = [i for i in cand if not re.search(_QTD_NAO_VALE, up[i])]
+    preferidas = [i for i in validas if re.search(_QTD_VALE, up[i])]
+    escolha = preferidas or validas
+    return escolha[-1] if escolha else None
+
+
+def _mapa_quantidades(textos):
+    """Cabeçalho de tabela só com quantidade: item + descrição + quantidade."""
+    nomes = [t.upper().strip() for t in textos]
+    juntos = [re.sub(r"\s+", "", t) for t in nomes]
+    if any(re.search(r"UNIT|TOTAL\s*\(?R\$|VALOR|PRE[ÇC]O", n) for n in nomes):
+        return None                       # tem preço: é caso da leitura normal
+    item = next((i for i, j in enumerate(juntos) if re.match(r"ITEM|ITENS|N[º°O]\.?$|LOTE", j)), None)
+    desc = next((i for i, n in enumerate(nomes)
+                 if re.search(r"DESCRI|ESPECIFICA|DISCRIMINA|PRODUTO|OBJETO|MATERIA", n)), None)
+    qtd = escolher_coluna_qtd(nomes)
+    if item is None or desc is None or qtd is None or len({item, desc, qtd}) < 3:
+        return None
+    und = next((i for i, (n, j) in enumerate(zip(nomes, juntos))
+                if i not in (item, desc, qtd) and not re.search(_QTD_CAB, n)
+                and re.search(r"^UNI|^UND|^UN\b|EMBAL|MEDIDA", j)), None)
+    m = {"item": item, "desc": desc, "qtd": qtd}
+    if und is not None:
+        m["und"] = und
+    return m
+
+
+def extrair_quantidades(caminho):
+    """Itens (número, descrição, unidade se houver, quantidade) de tabela
+    desenhada sem preço.
+
+    Devolve (itens, órfãs, título da coluna de quantidade usada). Valor
+    unitário e total ficam zerados: a planilha os deixa em branco.
+    """
+    import pdfplumber
+
+    from hbi.utils import cancelamento
+
+    paginas = []
+    with pdfplumber.open(str(caminho)) as pdf:
+        for npg, p in enumerate(pdf.pages, 1):
+            cancelamento.checar()
+            fr = _fronteiras(p)
+            if fr:
+                paginas.append((npg, fr[1], list(_faixas(p, *fr))))
+            p.flush_cache()
+
+    brutos: list[dict] = []
+    orfas_pos: list[int] = []
+    cab = None
+    titulo_qtd = ""
+    for npg, xs, faixas in paginas:
+        larg = xs[-1] - xs[0]
+        rel = lambda x: (x - xs[0]) / larg  # noqa: E731
+        antes_do_primeiro = True
+        for textos in faixas:
+            cm = _mapa_quantidades(textos)
+            if cm:
+                inv = {v: k for k, v in cm.items()}
+                cab = [(rel(xs[i]), rel(xs[i + 1]), inv.get(i)) for i in range(len(xs) - 1)]
+                titulo_qtd = re.sub(r"\s+", " ", textos[cm["qtd"]]).strip()
+                continue
+            if not cab:
+                continue
+            por = defaultdict(list)
+            for ci, t in enumerate(textos):
+                xc = rel((xs[ci] + xs[ci + 1]) / 2)
+                papel = next((pp for a, b, pp in cab if a - 0.01 <= xc <= b + 0.01), None)
+                if papel and t:
+                    por[papel].append(t)
+            g = lambda k: " ".join(por.get(k, [])).strip()  # noqa: E731
+            num = g("item")
+            qtd = _junta_digitos(g("qtd"))
+            ult = brutos[-1] if brutos else None
+            if re.fullmatch(r"\d{1,4}", num) and g("desc"):
+                # Numeração que VOLTA (sem ser reinício em 1) é outra tabela:
+                # encerra. Um SALTO para frente não encerra — perderia em
+                # silêncio tudo o que vem depois (Cincatarina: uma linha
+                # perdida no item 91 virava 76 itens a menos com "sequência
+                # completa"). O buraco fica visível na checagem de sequência.
+                if ult and int(num) <= ult["n"] and int(num) != 1:
+                    cab = None
+                    continue
+                brutos.append(dict(n=int(num), desc=g("desc"), und=g("und"),
+                                   qtd=qtd, pg=npg, pg_fim=npg))
+                antes_do_primeiro = False
+            elif (ult and antes_do_primeiro and ult["pg_fim"] == npg - 1
+                  and not num and g("desc") and not qtd):
+                ult["desc"] += " " + g("desc")       # cortado pela quebra de página
+                ult["pg_fim"] = npg
+            elif brutos and g("desc") and not num:
+                orfas_pos.append(len(brutos))
+
+    # só conta o texto que ficou ENTRE dois itens (o que vem depois do último
+    # item é outra tabela do documento, como a matriz de riscos)
+    orfas = sum(1 for k in orfas_pos if k < len(brutos))
+    itens: list[ItemEdital] = []
+    for b in brutos:
+        q = _qtd(b["qtd"]) if re.fullmatch(r"[\d.,]+", b["qtd"] or "") else None
+        itens.append(ItemEdital(
+            item=b["n"], descricao=re.sub(r"\s+", " ", b["desc"]).strip(),
+            unidade=b["und"], quantidade=q or 0.0, valor_estimado=0.0,
+            valor_total=0.0, pagina=b["pg"]))
+    log.info("Itens extraídos (só quantidades): %d; coluna de quantidade: %r; %d faixas órfãs",
+             len(itens), titulo_qtd, orfas)
+    return itens, orfas, titulo_qtd

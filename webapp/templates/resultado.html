@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-tema="{{ tema }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,31 +11,50 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
 </head>
 <body>
-  <div class="topo">
-    <div class="marca">
-      <img src="{{ url_for('static', filename='hospmedic-simbolo-claro.png') }}"
-           alt="HospMedic — Produtos Hospitalares">
-      <span class="divisor"></span>
-      <span class="produto">
-        <span class="sigla">HBI</span>
-        <span class="full">HospMedic · Bid Intelligence</span>
-      </span>
-    </div>
-    <div class="sessao">
-      <span>{{ usuario }}</span>
-      <a href="{{ url_for('logout') }}">Sair</a>
-    </div>
-  </div>
+  {% include "_topo.html" %}
 
   <div class="wrap">
     <div class="cartao">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
         <div>
           <h2>{{ arquivo }}</h2>
-          <p class="sub">{{ "Análise completa" if modo == "completo" else "Validação de critérios" }}</p>
+          <p class="sub">{{ {"completo": "Análise completa", "quantidades": "Só itens e quantidades (sem preço)"}.get(modo, "Validação de critérios") }}</p>
         </div>
         <span class="selo {{ veredito }}">{{ veredito.replace("_","-") }}</span>
       </div>
+
+      {% if sugestao_quantidades %}
+      <div class="alerta-qtd" role="status">
+        <strong>Nenhum item com preço foi encontrado, mas há uma tabela com {{ sugestao_quantidades }}
+        itens só com quantidades.</strong>
+        <p>Se este edital não traz preço por item, volte e analise de novo com a opção
+        <strong>"Só itens e quantidades"</strong>.</p>
+      </div>
+      {% endif %}
+      {% if modo == "quantidades" %}
+      <div class="alerta-qtd" role="status">
+        <strong>Leitura só de itens e quantidades (sem preço por item)</strong>
+        <p>Sem preço não há a conferência quantidade × valor. Confira no PDF a coluna de quantidade
+        usada (indicada no relatório) e as descrições. Os valores ficam em branco na planilha.</p>
+      </div>
+      {% endif %}
+      {% if ocr and ocr.paginas %}
+      <div class="alerta-ocr" role="alert">
+        <strong>⚠ Atenção: edital lido por OCR (páginas {{ ocr.paginas|join(", ") }})</strong>
+        <p>Essas páginas estavam como imagem ou com fonte ilegível e foram convertidas em texto
+        por reconhecimento de caracteres. O OCR pode trocar caracteres parecidos (8 e B, 0 e O,
+        1 e l, vírgula e ponto) e errar números, unidades e palavras — mesmo quando a conta fecha.</p>
+        <p><strong>Confira item a item no PDF original, principalmente quantidades e valores,
+        antes de usar na proposta.</strong></p>
+      </div>
+      {% endif %}
+      {% if ocr and ocr.sem_ocr %}
+      <div class="alerta-ocr" role="alert">
+        <strong>⚠ Páginas {{ ocr.sem_ocr|join(", ") }} não puderam ser lidas</strong>
+        <p>Estão como imagem ou com fonte ilegível, e o leitor de OCR não está disponível neste
+        computador. Itens e exigências dessas páginas podem estar faltando.</p>
+      </div>
+      {% endif %}
 
       {% if diag %}
       <div class="diag">
@@ -44,18 +63,27 @@
           <div class="valor num">{{ diag.itens }}</div>
         </div>
         <div class="celula">
+          {% if diag.sem_preco %}
+          <div class="rotulo">Sem quantidade</div>
+          <div class="valor num {{ 'alerta' if diag.itens_sem_quantidade else 'ok' }}">
+            {{ diag.itens_sem_quantidade|length }}
+          </div>
+          {% else %}
           <div class="rotulo">Consistência</div>
           <div class="valor num {{ 'ok' if diag.consistencia_pct >= 98 else 'alerta' }}">
             {{ "%.0f"|format(diag.consistencia_pct) }}%
           </div>
-        </div>
-        <div class="celula">
-          <div class="rotulo">Extração</div>
-          <div class="valor" style="font-size:16px; margin-top:8px;">
-            <span class="selo {{ 'go' if diag.gate == 'CONFIAVEL' else 'revisar' }}">{{ diag.gate }}</span>
-          </div>
+          {% endif %}
         </div>
       </div>
+      {% if diag.a_conferir %}
+      <div class="{{ 'alerta-ocr' if diag.descricoes_divergentes else 'alerta-qtd' }}" role="status">
+        <strong>Conferir na leitura dos itens</strong>
+        <ul class="a-conferir">
+          {% for p in diag.a_conferir %}<li>{{ p }}</li>{% endfor %}
+        </ul>
+      </div>
+      {% endif %}
       {% endif %}
 
       {% if criado_em %}<p class="sub">Análise de {{ criado_em[:10] }} (reaberta do histórico)</p>{% endif %}
@@ -73,6 +101,16 @@
         {% endif %}
         <a class="btn secundario" href="{{ url_for('index') }}">Analisar outro edital</a>
       </div>
+      {% if servidor and servidor.ok %}
+      <p class="servidor-status ok">✓ Copiado para o servidor: {{ servidor.destino }}</p>
+      {% elif servidor %}
+      <p class="servidor-status falha">⚠ Não foi possível copiar para o servidor: {{ servidor.erro }}
+        A análise está salva neste computador.
+        <form method="post" action="{{ url_for('copiar_para_servidor', analise_id=analise_id) }}">
+          <button class="btn secundario" type="submit">Copiar de novo para o servidor</button>
+        </form>
+      </p>
+      {% endif %}
     </div>
 
     <div class="cartao">

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-tema="{{ tema }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -14,7 +14,7 @@
   <div class="login-tela">
     <div class="login-caixa">
       <div class="marca-grande">
-        <img src="{{ url_for('static', filename='hospmedic-logo.png') }}"
+        <img src="{{ url_for('static', filename='hospmedic-logo-clara.png' if tema == 'escuro' else 'hospmedic-logo.png') }}"
              alt="HospMedic — Produtos Hospitalares">
         <span class="produto"><strong>HBI</strong> · Bid Intelligence — análise de editais</span>
       </div>
@@ -40,5 +40,6 @@
       </div>
     </div>
   </div>
+<p class="versao-login">HBI v{{ versao_hbi }}</p>
 </body>
 </html>

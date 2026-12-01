@@ -169,6 +169,11 @@ def _legibilidade(texto: str) -> float:
     return sum(c.isalpha() for c in sem_espaco) / len(sem_espaco)
 
 
+# Um edital completo traz dezenas de exigências (habilitação, declarações,
+# julgamento). Com menos que isto encontrado, o arquivo é parcial: nunca GO.
+MIN_CRITERIOS_PARA_GO = 8
+
+
 def validar(texto_edital: str) -> ResultadoValidacao:
     """Avalia os critérios de participação e devolve o veredito.
 
@@ -261,6 +266,18 @@ def validar(texto_edital: str) -> ResultadoValidacao:
             "Sem impeditivo automático, mas há exigências que precisam de "
             "conferência documental: " + ", ".join(c.nome for c in atencoes)
         )
+    elif sum(1 for c in criterios if c.presente) < MIN_CRITERIOS_PARA_GO:
+        # Quase nada do edital foi encontrado: o arquivo provavelmente não é o
+        # edital completo (só o ETP, o termo de referência ou um anexo). "Não
+        # achei exigência" não é o mesmo que "não há exigência": nunca GO.
+        veredito = "revisar"
+        achados = sum(1 for c in criterios if c.presente)
+        justificativa = (
+            f"Só {achados} de {len(criterios)} critérios foram encontrados no texto: o "
+            "arquivo pode não ser o edital completo (ex.: só o Estudo Técnico Preliminar "
+            "ou o Termo de Referência). Confira se há outro arquivo com o edital e suas "
+            "exigências de habilitação antes de decidir."
+        )
     else:
         veredito = "go"
         justificativa = "Nenhuma exigência crítica detectada no texto analisado."
@@ -317,6 +334,8 @@ def detectar_metadados(texto_edital: str) -> dict:
     if m_preg:
         dados["numero_pregao"] = "PE " + m_preg.group(1)
 
+    # Número malformado no próprio edital ("R$1.053,946,03") não é lido: cortá-lo
+    # em "1.053,94" mostraria um valor errado como se fosse certo.
     # Aceita as várias formas de declarar o valor global do certame, na mesma
     # linha: "valor máximo estimado", "preço máximo global estimado",
     # "valor total estimado"... e o R$ com ou sem espaço antes do número.
@@ -326,7 +345,7 @@ def detectar_metadados(texto_edital: str) -> dict:
 
     candidatos: list[tuple[str, float]] = []
     for m in re.finditer(
-        r"((?:valor|pre[çc]o)[^\n]{0,60}?estimad[oa][^\n]{0,60}?)R\$\s*([\d.]+,\d{2})",
+        r"((?:valor|pre[çc]o)[^\n]{0,60}?estimad[oa][^\n]{0,60}?)R\$\s*([\d.]+,\d{2})(?![\d,])",
         texto_edital,
         re.IGNORECASE,
     ):
@@ -336,7 +355,7 @@ def detectar_metadados(texto_edital: str) -> dict:
     # licitação: R$ ..." no resumo, sem a palavra "estimado".
     if not candidatos:
         for m in re.finditer(
-            r"(valor[^\n]{0,40}?)R\$\s*([\d.]+,\d{2})",
+            r"(valor[^\n]{0,40}?)R\$\s*([\d.]+,\d{2})(?![\d,])",
             texto_edital,
             re.IGNORECASE,
         ):

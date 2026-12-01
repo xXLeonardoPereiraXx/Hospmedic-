@@ -36,9 +36,47 @@ from hbi.services import pipeline, report  # noqa: E402
 from hbi.services.espelho_pdf import gerar_pdf_espelho  # noqa: E402
 from hbi.utils.text import float_para_brl  # noqa: E402
 from hbi.utils import cancelamento  # noqa: E402
-from webapp import database  # noqa: E402
+from webapp import compartilhamento, database  # noqa: E402
 
 app = Flask(__name__)
+
+from hbi import __version__ as VERSAO_HBI  # noqa: E402
+
+
+@app.context_processor
+def _versao():
+    """Versão, tema e análise em andamento em todas as telas."""
+    try:
+        tema = compartilhamento.ler_config()["tema"]
+    except Exception:  # noqa: BLE001 — aparência nunca derruba uma tela
+        tema = "claro"
+    return {"versao_hbi": VERSAO_HBI, "tema": tema, "tarefa_ativa": _tarefa_ativa()}
+
+
+def _tarefa_ativa() -> dict | None:
+    """Análise do usuário em andamento, ou concluída e ainda não aberta.
+
+    A análise roda numa thread: sair da tela de progresso (ir às
+    configurações, por exemplo) NÃO a interrompe — ela termina e entra no
+    histórico. Faltava só o caminho de volta; esta faixa no topo de todas as
+    telas é esse caminho.
+    """
+    try:
+        usuario = session.get("usuario")
+    except RuntimeError:  # fora de uma requisição
+        return None
+    if not usuario:
+        return None
+    with TAREFAS_LOCK:
+        candidatas = [(tid, t) for tid, t in TAREFAS.items()
+                      if t.get("usuario") == usuario
+                      and (t["estado"] == "processando"
+                           or (t["estado"] in ("pronto", "erro") and not t.get("visto")))]
+        if not candidatas:
+            return None
+        tid, t = max(candidatas, key=lambda par: par[1].get("criado_em", 0))
+        return {"id": tid, "arquivo": t.get("arquivo", ""), "estado": t["estado"],
+                "etapa": t.get("etapa", "")}
 # Chave de sessão: em produção, defina HBI_SECRET_KEY no ambiente do Render.
 app.secret_key = os.environ.get("HBI_SECRET_KEY", "troque-esta-chave-em-producao")
 app.config["MAX_CONTENT_LENGTH"] = 150 * 1024 * 1024  # 150 MB: comporta um .zip de editais
@@ -63,6 +101,7 @@ ARQUIVOS = {
     "espelho": ("espelho.pdf", "application/pdf"),
     "relatorio": ("relatorio.txt", "text/plain; charset=utf-8"),
     "lote": ("lote.zip", "application/zip"),
+    "edital": ("edital.pdf", "application/pdf"),
 }
 
 database.init_db()
@@ -147,11 +186,23 @@ def _como_dict(obj) -> dict | None:
     return {k: v for k, v in vars(obj).items() if not k.startswith("_")}
 
 
+# Modos que extraem itens e geram planilha ("quantidades" = edital sem preço,
+# lido só por item/descrição/quantidade — só quando o usuário escolhe).
+MODOS_COM_PLANILHA = ("completo", "quantidades")
+
+
 def _processar_um(pdf_path: Path, nome: str, modo: str, pasta: Path, passo=None) -> dict:
     """Analisa um edital e grava planilha, espelho em PDF e relatório na pasta."""
     pasta.mkdir(parents=True, exist_ok=True)
-    if modo == "completo":
-        edital = pipeline.processar_edital(pdf_path, pasta / "planilha.xlsx", nome_original=nome)
+    try:   # o PDF fica junto da análise: o histórico e o servidor têm o edital
+        shutil.copy2(pdf_path, pasta / "edital.pdf")
+    except OSError:
+        pass
+    completo = modo in MODOS_COM_PLANILHA
+    if completo:
+        # "quantidades": botão do usuário para edital sem preço por item.
+        edital = pipeline.processar_edital(pdf_path, pasta / "planilha.xlsx", nome_original=nome,
+                                           somente_quantidades=(modo == "quantidades"))
         relatorio = report.montar_relatorio(edital)
         diag = _como_dict(edital.diagnostico_extracao())
     else:
@@ -165,10 +216,15 @@ def _processar_um(pdf_path: Path, nome: str, modo: str, pasta: Path, passo=None)
     resumo = {
         "arquivo": nome, "modo": modo,
         "veredito": edital.validacao.veredito if edital.validacao else "revisar",
-        "itens": len(edital.itens) if modo == "completo" else None,
-        "soma": edital.soma_itens if modo == "completo" else None,
+        "itens": len(edital.itens) if completo else None,
+        "soma": edital.soma_itens if completo and modo != "quantidades" else None,
         "diag": diag,
+        "sugestao_quantidades": getattr(edital, "sugestao_quantidades", 0),
+        "ocr": {"paginas": edital.paginas_ocr if edital.lido_por_ocr else [],
+                "sem_ocr": edital.paginas_sem_ocr},
     }
+    # cópia para a pasta do servidor (se configurada); nunca derruba a análise
+    resumo["servidor"] = compartilhamento.copiar_analise(pasta, nome, resumo)
     (pasta / "resumo.json").write_text(json.dumps(resumo, ensure_ascii=False, default=str),
                                        encoding="utf-8")
     return {**resumo, "relatorio": relatorio}
@@ -320,7 +376,9 @@ def _executar_analise(tarefa_id: str, pdf_path: Path, nome: str,
         aid = database.registrar_analise(
             usuario, nome, modo, r["veredito"], r["itens"], r["soma"], pasta=str(pasta))
         resultado = {"relatorio": r["relatorio"], "diag": r["diag"],
-                     "veredito": r["veredito"], "analise_id": aid}
+                     "veredito": r["veredito"], "analise_id": aid, "ocr": r.get("ocr"),
+                     "sugestao_quantidades": r.get("sugestao_quantidades", 0),
+                     "servidor": r.get("servidor")}
         with TAREFAS_LOCK:
             TAREFAS[tarefa_id].update(estado="pronto", resultado=resultado)
     except cancelamento.AnaliseCancelada:
@@ -344,6 +402,8 @@ def _executar_analise(tarefa_id: str, pdf_path: Path, nome: str,
 def analisar():
     enviados = [a for a in request.files.getlist("edital") if a and a.filename]
     modo = request.form.get("modo", "validacao")
+    if modo not in ("validacao", *MODOS_COM_PLANILHA):
+        modo = "validacao"
     if not enviados:
         flash("Selecione um PDF, vários PDFs ou um arquivo .zip.", "erro")
         return redirect(url_for("index"))
@@ -411,6 +471,7 @@ def progresso(tarefa_id: str):
     return render_template(
         "progresso.html", usuario=session["usuario"],
         tarefa_id=tarefa_id, arquivo=t["arquivo"],
+        esconder_faixa_tarefa=True,  # a própria tela já mostra o andamento
     )
 
 
@@ -462,10 +523,12 @@ def resultado(tarefa_id: str):
             flash("Análise cancelada.", "aviso")
             return redirect(url_for("index"))
         if t["estado"] == "erro":
+            t["visto"] = True
             flash(f"Erro ao processar o edital: {t.get('erro')}", "erro")
             return redirect(url_for("index"))
         if t["estado"] != "pronto":
             return redirect(url_for("progresso", tarefa_id=tarefa_id))
+        t["visto"] = True
         r = t["resultado"]
         arquivo, modo, lote = t["arquivo"], t["modo"], t.get("lote")
 
@@ -475,7 +538,8 @@ def resultado(tarefa_id: str):
     return render_template(
         "resultado.html",
         usuario=session["usuario"], arquivo=arquivo, modo=modo,
-        relatorio=r["relatorio"], diag=r["diag"], veredito=r["veredito"],
+        relatorio=r["relatorio"], diag=r["diag"], veredito=r["veredito"], ocr=r.get("ocr"),
+        sugestao_quantidades=r.get("sugestao_quantidades", 0), servidor=r.get("servidor"),
         analise_id=r["analise_id"],
         arquivos=_arquivos_disponiveis(RESULTADOS_DIR / tarefa_id),
     )
@@ -505,9 +569,66 @@ def historico(analise_id: int):
         "resultado.html",
         usuario=session["usuario"], arquivo=a["arquivo"], modo=a["modo"],
         relatorio=relatorio, diag=resumo.get("diag"), veredito=a["veredito"] or "revisar",
+        ocr=resumo.get("ocr"), sugestao_quantidades=resumo.get("sugestao_quantidades", 0),
+        servidor=resumo.get("servidor"),
         analise_id=analise_id, arquivos=_arquivos_disponiveis(pasta),
         criado_em=a["criado_em"],
     )
+
+
+@app.route("/historico/<int:analise_id>/servidor", methods=["POST"])
+@login_obrigatorio
+def copiar_para_servidor(analise_id: int):
+    """Tenta de novo a cópia de uma análise para a pasta do servidor."""
+    a = database.obter_analise(analise_id, session["usuario"])
+    pasta = Path(a["pasta"]) if a and a["pasta"] else None
+    if not pasta or not (pasta / "resumo.json").exists():
+        flash("Análise não encontrada.", "erro")
+        return redirect(url_for("index"))
+    resumo = json.loads((pasta / "resumo.json").read_text(encoding="utf-8"))
+    r = compartilhamento.copiar_analise(pasta, a["arquivo"], resumo)
+    resumo["servidor"] = r
+    (pasta / "resumo.json").write_text(json.dumps(resumo, ensure_ascii=False, default=str),
+                                       encoding="utf-8")
+    if r.get("ok"):
+        flash(f"Copiado para o servidor: {r['destino']}", "sucesso")
+    elif r:
+        flash(r["erro"], "erro")
+    else:
+        flash("A pasta do servidor não está configurada.", "aviso")
+    return redirect(url_for("historico", analise_id=analise_id))
+
+
+@app.route("/configuracoes", methods=["GET", "POST"])
+@login_obrigatorio
+def configuracoes():
+    """Pasta do servidor para onde cada análise também é copiada."""
+    if request.method == "POST":
+        pasta = request.form.get("pasta_servidor", "").strip()
+        colab = request.form.get("colaborador", "").strip()
+        erro = compartilhamento.testar_pasta(pasta, colab)
+        if erro:
+            flash(erro, "erro")
+            return render_template("configuracoes.html", usuario=session["usuario"],
+                                   cfg={"pasta_servidor": pasta, "colaborador": colab})
+        compartilhamento.salvar_config(pasta, colab)
+        flash("Configuração salva. As próximas análises também serão copiadas para o servidor."
+              if pasta else "Cópia para o servidor desligada.", "sucesso")
+        return redirect(url_for("configuracoes"))
+    return render_template("configuracoes.html", usuario=session["usuario"],
+                           cfg=compartilhamento.ler_config())
+
+
+@app.route("/configuracoes/tema", methods=["POST"])
+@login_obrigatorio
+def configurar_tema():
+    """Claro ou escuro, para este computador."""
+    compartilhamento.salvar_tema(request.form.get("tema", "claro"))
+    voltar = request.form.get("voltar", "")
+    # só caminho interno do HBI ("/..."), nunca outro site ("//site", "http:")
+    if not voltar.startswith("/") or voltar.startswith("//"):
+        voltar = url_for("configuracoes")
+    return redirect(voltar)
 
 
 @app.route("/arquivo/<int:analise_id>/<tipo>")
@@ -545,7 +666,7 @@ def download(token: str):
 @app.route("/health")
 def health():
     """Endpoint simples para checagem de disponibilidade."""
-    return {"status": "ok"}
+    return {"status": "ok", "versao": VERSAO_HBI}
 
 
 if __name__ == "__main__":

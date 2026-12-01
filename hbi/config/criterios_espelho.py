@@ -42,10 +42,19 @@ CRITERIOS: list[tuple[str, str, str, list[str], str]] = [
             # negativas ("nos itens em que NÃO for exclusiva") e o quadro-resumo
             # respondido com "NÃO" são tratados à parte (ver _negado_como_resposta
             # e a exclusão de "não ... exclusiva" abaixo).
-            r"licita[çc][ãa]o exclusiva[^.\n]{0,40}(me|epp|microempresa)",
-            r"(item|itens)[^.\n]{0,30}exclusiv[ao][^.\n]{0,30}(me|epp|microempresa)",
-            r"destinad[oa][^.\n]{0,30}exclusivamente[^.\n]{0,30}(me|epp|microempresa)",
-            r"participa[çc][ãa]o\s+exclusiva[^.\n]{0,30}(me|epp|microempresa)",
+            r"licita[çc][ãa]o exclusiva[^.\n]{0,40}(\bme\b|\bepp\b|microempresa)",
+            # "Itens n. 05, 12, 13, 14 e 15 - LOTE EXCLUSIVO para participação de
+            # empresas enquadradas como ME-EPP-MEI" (UEL)
+            r"\b(?:lotes?|itens?)\s+exclusiv[oa]s?\s+para[^.]{0,70}(\bme\b|\bepp\b|\bmei\b|microempresa)",
+            # "itens NÃO exclusivos para participação de microempresas" (UEL) não conta
+            r"(item|itens)(?:(?!\bn[ãa]o\b)[^.\n]){0,30}exclusiv[ao]s?\b[^.\n]{0,30}(\bme\b|\bepp\b|microempresa)",
+            r"destinad[oa][^.\n]{0,30}exclusivamente[^.\n]{0,30}(\bme\b|\bepp\b|microempresa)",
+            r"participa[çc][ãa]o\s+exclusiva[^.\n]{0,30}(\bme\b|\bepp\b|microempresa)",
+            # "a participação será exclusiva de Microempresas (ME)" (Palmeira)
+            r"participa[çc][ãa]o\s+ser[áa]\s+exclusiva[^.]{0,40}(\bme\b|\bepp\b|microempresa)",
+            # "ficam reservados exclusivamente para a contratação de
+            # microempresas e empresas de pequeno porte o lote: 2, 4..." (SESA)
+            r"reservad[oa]s?\s+exclusivamente\s+para[^.]{0,60}(\bme\b|\bepp\b|microempresa)",
             # "PARTICIPAÇÃO EXCLUSIVA para Microempreendedor Individual – MEI,
             # Microempresas..." (Santa Fé): mais distância e MEI/microempreendedor
             r"participa[çc][ãa]o\s+exclusiva[^.\n]{0,80}(?:microempreendedor|\bmei\b|microempresa)",
@@ -58,14 +67,16 @@ CRITERIOS: list[tuple[str, str, str, list[str], str]] = [
         "Cota reservada ME/EPP",
         "Decisão (GO/NO-GO)",
         [
-            r"cota[s]? reservada[s]?[^.\n]{0,40}(me|epp|microempresa)",
+            # "COTA RESERVADA para participação exclusiva de empresas enquadradas
+            # como ME-EPP-MEI" (UEL): a sigla fica a ~65 caracteres
+            r"cota[s]? reservada[s]?[^.\n]{0,80}(\bme\b|\bepp\b|microempresa)",
             # "LOTES DE COTA RESERVADA - PARA MICRO E PEQUENAS EMPRESAS" (Guarapuava)
             r"cotas?\s+reservadas?[^.\n]{0,40}(?:micro\s+e\s+pequenas|pequeno\s+porte|\bmpe\b)",
             # ME/EPP ANTES da cota: "...microempresas e empresas de pequeno porte,
             # estabelecendo cota reservada" (CIGAMERIOS)
             r"(?:microempresas?|pequeno\s+porte)[^.\n]{0,80}cotas?\s+reservadas?",
             r"cota reservada[^\n]{0,30}(sim|:.{0,6}sim)",
-            r"reserva[^.\n]{0,20}(25%|vinte e cinco por cento)[^.\n]{0,30}(me|epp)",
+            r"reserva[^.\n]{0,20}(25%|vinte e cinco por cento)[^.\n]{0,30}(\bme\b|\bepp\b)",
         ],
         "atencao",
     ),
@@ -76,7 +87,9 @@ CRITERIOS: list[tuple[str, str, str, list[str], str]] = [
         [
             r"menor\s+pre[çc]o\s+(?:global\s+)?por\s+(?:lote|grupo)",
             r"lote:\s*\d+\s*-\s*lote",
-            r"julgamento[^.\n]{0,40}por\s+(?:lote|grupo)",
+            # "...cujo critério de julgamento SEJA de menor preço global OU POR
+            # LOTE" (Cincatarina) é regra hipotética, não a deste edital
+            r"julgamento(?:(?!\bsejam?\b|\bser\b|\bfor(?:em)?\b|\bou\s+por\b)[^.\n]){0,40}por\s+(?:lote|grupo)",
             r"disputa[^.\n]{0,20}por (grupo|lote)",
         ],
         "atencao",
@@ -411,7 +424,13 @@ CRITERIOS: list[tuple[str, str, str, list[str], str]] = [
         "Declaração de enquadramento ME/EPP + Certidão Simplificada",
         "Documentação Complementar (Declarações)",
         [
-            r"enquadramento[^.\n]{0,20}(me|epp|microempresa)",
+            r"enquadramento[^.\n]{0,20}(\bme\b|\bepp\b|microempresa)",
+            # "Declaração de enquadramento em regime de tributação de
+            # microempresa" (Missal): a palavra por extenso fica mais longe.
+            # Exige "declaração de": "receita bruta máxima admitida para fins
+            # de enquadramento como empresa de pequeno porte" (LC 123) está em
+            # quase todo edital e não pede documento.
+            r"declara[çc][ãa]o\s+de\s+enquadramento[^.\n]{0,50}(?:microempresa|pequeno\s+porte)",
             r"certid[ãa]o simplificada",
             r"declara[çc][ãa]o[^.\n]{0,30}(me/epp|pequeno porte)",
         ],

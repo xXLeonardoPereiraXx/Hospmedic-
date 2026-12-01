@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from hbi import __version__
+
 from hbi.models.edital import Edital
 from hbi.utils.text import float_para_brl
 
@@ -44,33 +46,118 @@ def _bloco_informacoes(edital: Edital) -> list[str]:
     return out
 
 
+def _bloco_ocr(edital: Edital) -> list[str]:
+    """Aviso de OCR em destaque, logo no topo do relatório."""
+    from hbi.models.edital import _faixas_de_paginas
+    from hbi.modules.ocr import AVISO_LONGO
+
+    out: list[str] = []
+    if getattr(edital, "paginas_ocr", None) and not edital.lido_por_ocr:
+        out += ["", f"Nota: as páginas {_faixas_de_paginas(edital.paginas_ocr)} têm imagens com "
+                "texto, lidas por OCR; nenhum item veio delas."]
+    if getattr(edital, "paginas_ocr", None) and edital.lido_por_ocr:
+        out += ["", "!" * 68,
+                f"!!  ATENÇÃO: EDITAL LIDO POR OCR — páginas "
+                f"{_faixas_de_paginas(edital.paginas_ocr)}",
+                "!" * 68]
+        out += ["  " + l for l in _quebrar(AVISO_LONGO, 64)]
+        itens_ocr = edital.itens_ocr
+        if itens_ocr:
+            out.append(f"  Itens vindos dessas páginas: {len(itens_ocr)} de {len(edital.itens)}"
+                       " (coluna Confere = \"CONFERIR (OCR)\" na planilha).")
+        out.append("!" * 68)
+    if getattr(edital, "paginas_sem_ocr", None):
+        out += ["", "!" * 68,
+                f"!!  PÁGINAS NÃO LIDAS: {_faixas_de_paginas(edital.paginas_sem_ocr)}",
+                "  Estão como imagem ou com fonte ilegível e o OCR não está",
+                "  disponível neste computador. Itens e exigências dessas",
+                "  páginas podem estar faltando na análise.",
+                "!" * 68]
+    return out
+
+
+def _numeros_ausentes(edital: Edital) -> str:
+    """'1-7, 45, 50-51' — buracos na numeração (só sem reinício por lote)."""
+    from hbi.models.edital import _faixas_de_paginas
+
+    nums = [i.item for i in edital.itens]
+    if not nums or any(b < a for a, b in zip(nums, nums[1:])):
+        return ""
+    falt = sorted(set(range(1, max(nums) + 1)) - set(nums))
+    return _faixas_de_paginas(falt) if falt else ""
+
+
+def _quebrar(texto: str, largura: int) -> list[str]:
+    linhas, atual = [], ""
+    for palavra in texto.split():
+        if len(atual) + len(palavra) + 1 > largura:
+            linhas.append(atual)
+            atual = palavra
+        else:
+            atual = f"{atual} {palavra}".strip()
+    if atual:
+        linhas.append(atual)
+    return linhas
+
+
 def montar_relatorio(edital: Edital) -> str:
     """Monta o relatório textual completo do edital processado."""
     linhas: list[str] = []
     add = linhas.append
 
     add("=" * 68)
-    add("HBI — Relatório de Análise de Edital")
+    add(f"HBI v{__version__} — Relatório de Análise de Edital")
     add("=" * 68)
+    linhas.extend(_bloco_ocr(edital))
     add(f"Origem        : {Path(edital.origem).name}")
     add(f"Órgão         : {edital.orgao or '(não identificado)'}")
     add(f"Pregão        : {edital.numero_pregao or '(não identificado)'}")
     linhas.extend(_bloco_informacoes(edital))
     add(f"Itens         : {len(edital.itens)}")
+    if getattr(edital, "sugestao_quantidades", 0):
+        add(f"  >> Nenhum item com preço, mas há uma tabela com {edital.sugestao_quantidades} itens "
+            "só com quantidades.")
+        add("     Se o edital não traz preço por item, analise de novo com a opção")
+        add("     \"Só itens e quantidades\".")
     # No modo completo o valor oficial é a SOMA DOS ITENS extraídos — número
     # exato e derivado dos dados reais da tabela. Editais costumam declarar
     # valores globais que divergem entre si (soma dos itens vs. verba
     # disponível); esses não são usados aqui para evitar ruído.
-    add(f"Valor total   : R$ {float_para_brl(edital.soma_itens)}  "
-        f"(soma dos {len(edital.itens)} itens)")
+    if getattr(edital, "somente_quantidades", False):
+        add("Valor total   : (sem preço por item no edital — leitura só de quantidades)")
+        if edital.valor_total_estimado:
+            add(f"Valor global declarado no edital: R$ "
+                f"{float_para_brl(edital.valor_total_estimado)} (só referência)")
+    else:
+        add(f"Valor total   : R$ {float_para_brl(edital.soma_itens)}  "
+            f"(soma dos {len(edital.itens)} itens)")
 
-    # --- Gate de extração (confiabilidade dos dados) ---
+    # --- Leitura dos itens: fatos e o que conferir (o rótulo do gate,
+    #     CONFIAVEL/REVISAR, não é mais mostrado — confundia com o veredito) ---
     diag = edital.diagnostico_extracao()
     add("")
-    add(f"EXTRAÇÃO      : [{diag['gate']}] — {diag['motivo_gate']}")
+    add("LEITURA DOS ITENS")
+    if diag.get("a_conferir"):
+        add("  Conferir:")
+        for p in diag["a_conferir"]:
+            add(f"   - {p}")
     add(f"  Sequência 1..N completa : {'sim' if diag['sequencia_completa'] else 'NÃO'}")
-    add(f"  Linhas consistentes     : {diag['linhas_consistentes']}/{diag['itens']}"
-        f" ({diag['consistencia_pct']:.1f}%)")
+    faltam = _numeros_ausentes(edital)
+    if faltam:
+        add(f"  Números ausentes        : {faltam}")
+    if diag.get("sem_preco"):
+        add("")
+        add("LEITURA SÓ DE QUANTIDADES (opção marcada pelo usuário)")
+        add(f"  Coluna de quantidade usada : \"{edital.coluna_quantidade or '(não identificada)'}\"")
+        add("  Sem preço por item não há a conta qtd × unitário = total: confira no")
+        add("  PDF se a coluna de quantidade é a certa e se as descrições estão completas.")
+        if diag.get("itens_sem_quantidade"):
+            from hbi.models.edital import _faixas_de_paginas
+            add(f"  Itens sem quantidade ou com 0 : "
+                f"{_faixas_de_paginas(diag['itens_sem_quantidade'])}")
+    else:
+        add(f"  Linhas consistentes     : {diag['linhas_consistentes']}/{diag['itens']}"
+            f" ({diag['consistencia_pct']:.1f}%)")
 
     # --- Join de descritivos técnicos (editais com descrição em seção à parte) ---
     dd = getattr(edital, "diagnostico_descritivos", None) or {}
@@ -101,7 +188,9 @@ def montar_relatorio(edital: Edital) -> str:
     # Itens que falharam na conferência automática.
     suspeitos = [i for i in edital.itens if not i.confere_total()]
     add("")
-    if suspeitos:
+    if getattr(edital, "somente_quantidades", False):
+        add("Conferência qtd × valor = total: não se aplica (edital sem preço por item).")
+    elif suspeitos:
         add(f"Itens a revisar (qtd × valor ≠ total): {len(suspeitos)}")
         for i in suspeitos[:15]:
             add(f"  - item {i.item}: q={i.quantidade} × {float_para_brl(i.valor_estimado)}"
@@ -138,8 +227,9 @@ def montar_relatorio_validacao(edital: Edital) -> str:
     add = linhas.append
 
     add("=" * 68)
-    add("HBI — Validação de Critérios (GO/NO-GO)")
+    add(f"HBI v{__version__} — Validação de Critérios (GO/NO-GO)")
     add("=" * 68)
+    linhas.extend(_bloco_ocr(edital))
     add(f"Origem        : {Path(edital.origem).name}")
     add(f"Órgão         : {edital.orgao or '(não identificado)'}")
     add(f"Pregão        : {edital.numero_pregao or '(não identificado)'}")

@@ -111,6 +111,23 @@ def da_descricao(descricao: str, quantidade: float) -> str:
     return ""
 
 
+# Unidade escrita com rótulo dentro da célula da descrição, quando o edital
+# não tem coluna de unidade (UEL: "Cód.GMS: 6510.25300 Cód. CATMAT: 0368161
+# Unid. Padrão: PECA BOLSA DE TRANSFERÊNCIA..."). Rótulo explícito vale mais
+# que a heurística quantidade+palavra, e aceita até medida (Unid. Padrão: LITRO).
+_ROTULO = re.compile(
+    r"\bUnid(?:ade)?\.?\s*(?:Padr[ãa]o|de\s+(?:Medida|Fornecimento|Compra))\s*:\s*"
+    r"([A-Za-zÀ-ú][A-Za-zÀ-ú\-]*)", re.I)
+
+
+def de_rotulo(descricao: str) -> str:
+    """'... Unid. Padrão: PECA ...' -> 'PECA' (só se for unidade da lista)."""
+    m = _ROTULO.search(descricao or "")
+    if m and eh_unidade(m.group(1)):
+        return m.group(1).upper()
+    return ""
+
+
 def corrigir(itens) -> int:
     """Aplica as regras da whitelist aos itens; devolve quantos mudaram."""
     mudou = 0
@@ -118,7 +135,7 @@ def corrigir(itens) -> int:
         antes = it.unidade or ""
         u = juntar_letras(antes)
         if not eh_unidade(u):
-            achada = da_descricao(it.descricao, it.quantidade)
+            achada = de_rotulo(it.descricao) or da_descricao(it.descricao, it.quantidade)
             if achada:
                 u = achada
         if u != antes:
@@ -130,3 +147,62 @@ def corrigir(itens) -> int:
 def suspeitas(itens) -> list[int]:
     """Itens cuja unidade está vazia ou fora da lista (para conferência)."""
     return [it.item for it in itens if not eh_unidade(it.unidade or "")]
+
+
+def completar_de_outra_tabela(itens, caminho) -> int:
+    """Preenche unidades vazias com outra tabela do mesmo edital.
+
+    Quitandinha PE 44/2026: a tabela das págs. 2–22 tem unidade e quantidade
+    (sem preço); a das págs. 23–32 tem quantidade e preço (sem unidade). A
+    leitura fica com a de preço e a unidade vinha vazia em todos os itens.
+
+    Casa pelo número do item E pela quantidade, e exige que a descrição
+    comece igual (3 primeiras palavras): o documento pode ter várias
+    tabelas com a mesma numeração. Só preenche com candidato único.
+    Devolve quantos itens foram preenchidos.
+    """
+    faltam = [it for it in itens if not eh_unidade(it.unidade or "")]
+    if not itens or len(faltam) < max(3, len(itens) * 0.5):
+        return 0
+    from hbi.modules.cell_extractor import extrair_quantidades
+
+    try:
+        outra, _, _ = extrair_quantidades(caminho)
+    except Exception:  # noqa: BLE001 — leitura extra, nunca derruba a análise
+        return 0
+
+    def inicio(d):
+        return tuple(re.findall(r"[A-Z0-9]+", (d or "").upper().translate(_SEM_ACENTO))[:3])
+
+    cand: dict = {}
+    for o in outra:
+        u = juntar_letras(o.unidade or "")
+        if eh_unidade(u) and o.quantidade:
+            cand.setdefault((o.item, round(o.quantidade, 3)), []).append((inicio(o.descricao), u))
+    n = 0
+    for it in faltam:
+        opcoes = {u for ini, u in cand.get((it.item, round(it.quantidade, 3)), [])
+                  if ini == inicio(it.descricao)}
+        if len(opcoes) == 1:
+            it.unidade = opcoes.pop()
+            n += 1
+    # Cota reservada (ME/EPP) é o mesmo produto do item principal, com outro
+    # número ("249 — cota divisível do lote 15"). Sem par na outra tabela,
+    # herda a unidade do item com a descrição INTEIRA igual (só o começo não
+    # basta: em edital lido por OCR, trechos genéricos como "externamente os
+    # dados de identificação, procedência..." se repetem — São José dos
+    # Pinhais PE 212/2026).
+    def chave(d):
+        return tuple(re.findall(r"[A-Z0-9]+", (d or "").upper().translate(_SEM_ACENTO)))
+
+    por_desc: dict = {}
+    for it in itens:
+        if eh_unidade(it.unidade or ""):
+            por_desc.setdefault(chave(it.descricao), set()).add(it.unidade)
+    for it in itens:
+        if not eh_unidade(it.unidade or "") and len(chave(it.descricao)) >= 3:
+            opcoes = por_desc.get(chave(it.descricao), set())
+            if len(opcoes) == 1:
+                it.unidade = next(iter(opcoes))
+                n += 1
+    return n

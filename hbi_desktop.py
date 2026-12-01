@@ -87,7 +87,8 @@ def main() -> None:
 
     servidor = make_server("127.0.0.1", porta, app, threaded=True)
     print("=" * 62)
-    print("  HBI - HospMedic Bid Intelligence")
+    from hbi import __version__
+    print(f"  HBI - HospMedic Bid Intelligence  v{__version__}")
     print(f"  Aberto no navegador em {url}")
     print(f"  Dados e histórico em {dados}")
     print("  Para encerrar o HBI, feche esta janela.")

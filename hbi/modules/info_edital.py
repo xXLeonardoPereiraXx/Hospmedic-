@@ -136,7 +136,9 @@ def _local_regional(texto: str) -> dict:
         # "sediadas no Município" aparece em exigência de certidão municipal
         # e NÃO indica preferência — só a fórmula da LC 123 conta
         r"sediad[ao]s?\s+local(?:mente)?(?:\s+ou\s+regional(?:mente)?)?",
-        r"(?:micro\s*(?:empresas)?|ME|EPP)[^.\n]{0,60}\b(?:locais|regionais)\b",
+        # \b nas siglas: sem ele "ME" casava dentro de "empilhaMEnto" e
+        # "locais" de "locais secos" virava preferência regional (Cincatarina)
+        r"(?:\bmicro\s*(?:empresas?)?|\bME\b|\bEPP\b)[^.\n]{0,60}\b(?:locais|regionais)\b",
         r"empresas\s+(?:locais|regionais|sediadas\s+na\s+regi)",
         r"art\.?\s*48,?\s*§\s*3",
         r"prioridade\s+de\s+contrata[çc][ãa]o[^.\n]{0,80}(?:local|regional)",

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from hbi.config import settings
 from hbi.models.edital import Edital
-from hbi.modules import info_edital
+from hbi.modules import info_edital, ocr
 from hbi.modules import (
     edital_validator, excel_exporter, spec_extractor, table_extractor,
 )
@@ -34,8 +34,13 @@ def processar_edital(
     caminho_pdf: str | Path,
     destino_xlsx: str | Path | None = None,
     nome_original: str | None = None,
+    somente_quantidades: bool = False,
 ) -> Edital:
     """Executa o pipeline completo para um edital em PDF.
+
+    ``somente_quantidades``: opção marcada pelo usuário para editais cuja
+    tabela não traz preço por item — lê só item, descrição, unidade (se
+    houver) e a quantidade "a ser contratada". Não é tentada sozinha.
 
     Args:
         caminho_pdf: Caminho do edital.
@@ -48,7 +53,12 @@ def processar_edital(
     caminho_pdf = Path(caminho_pdf)
     log.info("Processando edital: %s", caminho_pdf.name)
 
-    with PdfReader(caminho_pdf) as leitor:
+    # 0) Páginas escaneadas ou com fonte ilegível: OCR numa cópia de trabalho.
+    #    Daqui em diante tudo lê ``lido`` (o próprio original, se nada mudou).
+    r_ocr = ocr.preparar(caminho_pdf, _pasta_trabalho(destino_xlsx))
+    lido = r_ocr.caminho
+
+    with PdfReader(lido) as leitor:
         # 1) Validação de critérios (usa apenas as páginas iniciais).
         texto_ini = leitor.texto_rapido(limite_paginas=PAGINAS_VALIDACAO)
         metadados = edital_validator.detectar_metadados(texto_ini)
@@ -59,7 +69,33 @@ def processar_edital(
 
         # 2) Extração da tabela de itens (varre o documento inteiro; as
         #    âncoras numéricas se autoidentificam, sem depender de páginas fixas).
-        itens, extras_grade = table_extractor.melhor_extracao(leitor, caminho_pdf)
+        coluna_qtd = ""
+        sugestao_qtd = 0
+        if somente_quantidades:
+            from hbi.modules.cell_extractor import extrair_quantidades
+
+            itens, orfas_qtd, coluna_qtd = extrair_quantidades(lido)
+            from hbi.modules import unidades
+
+            unidades.corrigir(itens)          # "EMBALAGE M" -> "EMBALAGEM"
+        else:
+            itens, extras_grade = table_extractor.melhor_extracao(leitor, lido)
+            if itens:
+                from hbi.modules import unidades
+
+                n_und = unidades.completar_de_outra_tabela(itens, lido)
+                if n_und:
+                    log.info("Unidades completadas por outra tabela do edital "
+                             "(mesmo item e mesma quantidade): %d itens.", n_und)
+            if not itens:
+                # Só uma SUGESTÃO para o usuário: nada é lido sem ele pedir.
+                from hbi.modules.cell_extractor import extrair_quantidades, sequencia_ok
+
+                try:
+                    sug, _, _ = extrair_quantidades(lido)
+                    sugestao_qtd = len(sug) if len(sug) >= 3 and sequencia_ok(sug) else 0
+                except Exception:  # noqa: BLE001
+                    sugestao_qtd = 0
 
         # 3) Descritivos técnicos completos, quando o edital os mantém em
         #    seção separada da tabela (padrão SESA/Curitiba). O join usa lote
@@ -78,6 +114,12 @@ def processar_edital(
         itens=itens,
         validacao=validacao,
         info=info,
+        paginas_ocr=r_ocr.paginas,
+        paginas_ocr_inteiras=r_ocr.inteiras,
+        paginas_sem_ocr=[p for p in r_ocr.precisava if p not in r_ocr.paginas],
+        somente_quantidades=somente_quantidades,
+        coluna_quantidade=coluna_qtd,
+        sugestao_quantidades=sugestao_qtd,
     )
     edital.diagnostico_descritivos = diag_descritivos
 
@@ -106,7 +148,9 @@ def validar_edital(caminho_pdf: str | Path, nome_original: str | None = None) ->
     caminho_pdf = Path(caminho_pdf)
     log.info("Validando edital (somente critérios): %s", caminho_pdf.name)
 
-    with PdfReader(caminho_pdf) as leitor:
+    r_ocr = ocr.preparar(caminho_pdf, _pasta_trabalho(None))
+
+    with PdfReader(r_ocr.caminho) as leitor:
         texto_ini = leitor.texto_rapido(limite_paginas=PAGINAS_VALIDACAO)
         metadados = edital_validator.detectar_metadados(texto_ini)
         validacao = edital_validator.validar(texto_ini)
@@ -123,4 +167,14 @@ def validar_edital(caminho_pdf: str | Path, nome_original: str | None = None) ->
         itens=[],
         validacao=validacao,
         info=info,
+        paginas_ocr=r_ocr.paginas,
+        paginas_ocr_inteiras=r_ocr.inteiras,
+        paginas_sem_ocr=[p for p in r_ocr.precisava if p not in r_ocr.paginas],
     )
+
+
+def _pasta_trabalho(destino_xlsx) -> Path | None:
+    """Onde guardar o PDF com OCR: ao lado da saída, ou na pasta temporária."""
+    if destino_xlsx is not None:
+        return Path(destino_xlsx).parent
+    return None

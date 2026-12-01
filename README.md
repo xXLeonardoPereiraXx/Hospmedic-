@@ -10,8 +10,8 @@ padrão da HospMedic e gera o **espelho de critérios em PDF** — mantendo a
 > operacionais sem substituir a decisão humana; simplicidade,
 > confiabilidade, rastreabilidade e evolução incremental.
 
-**Versão atual: v24.** O histórico de mudanças está nos arquivos
-`CHANGELOG_vNN.md` (v17 em diante).
+**Versão atual: 1.1.5.** A versão aparece no topo da tela, no relatório, no
+espelho e na planilha. Histórico em `VERSOES.md` e nos arquivos `CHANGELOG_*`.
 
 ---
 
@@ -20,9 +20,11 @@ padrão da HospMedic e gera o **espelho de critérios em PDF** — mantendo a
 1. **Lê** o edital em PDF (`pdf_reader`): pypdf para a varredura textual da
    validação (rápida) e pdfplumber para a tabela de itens (posição de cada
    palavra e das bordas da tabela).
-2. **Confere a legibilidade**: PDF cuja fonte não tem texto legível (letras
-   viram símbolos) recebe o veredito **ILEGÍVEL**, sem avaliar critérios —
-   nunca um GO falso.
+2. **Lê páginas escaneadas por OCR** (`ocr`, 1.0.3): páginas com fonte
+   ilegível ou tabelas coladas como imagem passam pelo Tesseract (português)
+   e o resto da análise segue normal. Edital lido por OCR sai sempre marcado
+   (ver "OCR"). Sem texto legível nem OCR, o veredito é **ILEGÍVEL** — nunca
+   um GO falso.
 3. **Valida** o edital contra o catálogo de **39 critérios** do *Espelho de
    Documentos* (`edital_validator` + `config/criterios_espelho.py`), com a
    **evidência textual** de cada critério encontrado, incluindo quadros-resumo
@@ -58,11 +60,18 @@ computador), **interface web** (Flask, `webapp/`) e **CLI** (`main.py`).
 Passo a passo para gerar e distribuir em `COMO_GERAR_O_EXE.md`. Resumo:
 envie a versão ao GitHub; o workflow **Gerar HBI.exe**
 (`.github/workflows/gerar-exe.yml`) roda os testes, compila com PyInstaller
-(`hbi.spec`) e entrega o `HBI-windows.zip`. Também dá para gerar no próprio
+(`hbi.spec`) e entrega o `HBI-<versão>-windows` (ex.: HBI-1.0.3-windows). Também dá para gerar no próprio
 Windows com `gerar_exe.bat`.
 
 O HBI.exe abre o navegador no próprio computador (127.0.0.1, sem login,
 invisível para a rede). Dados, histórico e logs ficam em `%LOCALAPPDATA%\HBI`.
+
+### Histórico e pasta do servidor
+O histórico fica em `%LOCALAPPDATA%\HBI` (não se perde ao atualizar). Com a
+**Pasta do servidor** configurada (engrenagem no topo → Configurações, onde
+também fica a aparência clara ou escura), cada análise também é copiada para
+`<pasta>\<Colaborador>\AAAA-MM\...` na rede, com um `indice.csv` por
+colaborador. Passo a passo em `PASTA_DO_SERVIDOR.md`.
 
 ### Vários editais de uma vez
 A tela de envio aceita vários PDFs ou um `.zip` (até 30 editais). Cada um é
@@ -93,7 +102,7 @@ oficial é a **soma dos itens extraídos**.
 
 ```bash
 pip install pytest
-python -m pytest -q tests        # na raiz do projeto (40 testes na v24)
+python -m pytest -q tests        # na raiz do projeto (96 testes na 1.1.5)
 ```
 
 Os testes geram PDFs sintéticos com reportlab; não dependem dos editais.
@@ -121,6 +130,7 @@ hbi/
 │   ├── models/edital.py          # Edital, ItemEdital, gate de extração
 │   ├── modules/
 │   │   ├── pdf_reader.py         # leitura de baixo nível (pdfplumber + pypdf)
+│   │   ├── ocr.py                # OCR das páginas escaneadas/ilegíveis (1.0.3)
 │   │   ├── edital_validator.py   # GO/NO-GO, legibilidade, metadados
 │   │   ├── info_edital.py        # informações gerais + conferência c/ nome do arquivo
 │   │   ├── condicoes_comerciais.py  # validade, pagamento, entrega, vigência ARP
@@ -136,13 +146,60 @@ hbi/
 │   │   ├── report.py             # relatório .txt
 │   │   └── espelho_pdf.py        # espelho de critérios em PDF
 │   └── utils/                    # logger, texto/BRL, cancelamento
-├── webapp/                       # Flask: login, upload, lote, histórico
+├── webapp/                       # Flask: login, upload, lote, histórico,
+│                                 # compartilhamento.py (pasta do servidor)
 └── tests/                        # test_pipeline, test_condicoes_v23,
-                                  # test_celulas_v24, test_unidades_v24
+                                  # test_celulas_v24, test_unidades_v24, test_ocr_v25,
+                                  # test_versao, test_quantidades, test_compartilhamento
 ```
 
 Cada item extraído carrega a **página de origem** e cada critério presente
 carrega a **evidência textual** que o embasou.
+
+---
+
+## Edital sem preço por item: "Só itens e quantidades" (1.0.4)
+
+Terceiro modo na tela (e `--somente-quantidades` na CLI), escolhido pelo
+usuário: para tabelas só com Item, Descrição e Quantidade. Lê pelas células
+desenhadas; com várias colunas de quantidade, vale a "a ser contratada" (ou
+sinônimos: a adquirir, estimada, solicitada, total...), descartando as de
+histórico (anterior, utilizada, consumo, saldo, mensal...). Valores ficam em
+branco na planilha, a sequência é a única conferência automática e a coluna usada sai no
+relatório, no espelho e na planilha. A análise completa não tenta isso
+sozinha; só sugere o modo quando não acha nenhum item com preço.
+
+Arquivo parcial (ETP, TR): com menos de 8 dos 39 critérios encontrados, o
+veredito é REVISAR, nunca GO ("o arquivo pode não ser o edital completo").
+
+---
+
+## OCR (páginas escaneadas ou com fonte ilegível)
+
+Decidido página a página, só onde precisa:
+
+- **fonte ilegível** (o PDF devolve "(cid:12)" ou letras trocadas, como
+  "qDCFCB"): a página inteira é renderizada e lida pelo OCR, e o texto
+  original (ilegível) é descartado;
+- **imagem com texto** (tabela escaneada colada no PDF, sem texto por cima):
+  só a região da imagem é lida, e as palavras entram na posição certa, ao
+  lado do texto original da página, que fica intacto. Timbres de
+  cabeçalho/rodapé, ícones e fotos (OCR com pouca confiança) são ignorados.
+
+Correções automáticas só sem ambiguidade: "6.7500" e "596.00" viram
+decimais (milhar sempre tem 3 dígitos depois do ponto); "1.500" fica.
+
+**Avisos.** Quando itens vêm de páginas lidas por OCR, ou páginas inteiras
+foram trocadas: faixa vermelha no topo do relatório, do
+espelho (com lembrete no rodapé de toda página) e da planilha; coluna
+Confere = "CONFERIR (OCR)" em vermelho nesses itens; alerta na tela do
+resultado e selo "OCR" na tela de lote. OCR que só leu uma capa ou um quadro
+sem itens vira uma nota discreta no relatório. Páginas que pediam OCR sem o
+Tesseract disponível são listadas como "não lidas".
+
+No HBI.exe o Tesseract vai embutido (`_internal/tesseract`, só o português);
+fora dele, o HBI procura `HBI_TESSERACT`, `C:\Program Files\Tesseract-OCR`
+ou o `tesseract` do PATH.
 
 ---
 
@@ -252,6 +309,12 @@ Em ambos os casos o campo passa pela whitelist de `unidades.py`:
   descrição ("340,0 PA");
 - medidas (ML, L, G, KG, M, CM) nunca vêm da descrição ("CAP 160 ML" é
   capacidade);
+- unidade com rótulo dentro da descrição vale antes de tudo (1.1.4, UEL:
+  "Unid. Padrão: PECA"); a descrição fica completa, com os códigos;
+- edital com a unidade numa tabela e o preço em outra (1.1.4, Quitandinha):
+  com metade ou mais dos itens sem unidade, ela vem da outra tabela quando
+  batem número do item, quantidade e começo da descrição; cota reservada
+  herda a unidade do item principal com a descrição inteira igual;
 - sem evidência, nada é inventado: o relatório lista os itens em
   "Unidades a conferir".
 
@@ -358,13 +421,27 @@ Para cada item, o sistema verifica se `quantidade × valor_unitário =
 valor_total` (tolerância de R$ 0,50, em `settings.TOLERANCIA_TOTAL`).
 Divergências são marcadas como **REVISAR** na coluna *Confere* da planilha.
 
-O relatório traz o **gate de confiabilidade da extração**:
+Internamente o HBI ainda calcula o **gate de extração** (CONFIAVEL /
+REVISAR), mas desde a 1.1.2 **o rótulo não é mostrado** ao usuário: ele
+ficava ao lado do veredito GO/REVISAR e confundia. No lugar, a tela e o
+relatório ("LEITURA DOS ITENS") listam em frases diretas **o que conferir**,
+só quando há algo:
 
-- **CONFIAVEL** — sequência 1..N completa **e** ≥98% das linhas
-  consistentes **e** soma dos itens não abaixo de 97% do valor estimado
-  declarado (quando o edital declara um);
-- **REVISAR** — sequência incompleta, consistência baixa, poucos itens
-  (< 3) ou soma abaixo do valor declarado (itens podem ter ficado para trás).
+- descrições que não batem com a leitura pelas bordas da tabela (ver abaixo);
+- poucos itens (< 3);
+- numeração com lacunas (itens podem ter ficado de fora);
+- itens com quantidade × unitário diferente do total;
+- soma dos itens abaixo de 97% do valor declarado (lote ou seção perdida).
+
+**Segunda opinião das bordas (1.1.2).** Quando a tabela tem bordas
+desenhadas mas a leitura por células é recusada (ex.: um item a menos), ela
+ainda é comparada com a leitura por texto, item a item. Uma descrição com
+5 ou mais palavras sobrando ou faltando no começo ou no fim, ou com números
+diferentes (cateter 14g × 16g), conta como divergente. Com 3 ou mais itens
+divergentes (um ou dois soltos costumam ser erro da célula), esses itens saem com Confere =
+"CONFERIR DESCRIÇÃO" na planilha, alerta vermelho na tela e selo
+"DESCRIÇÕES" na tela de lote. Nenhum texto é trocado: quem decide é quem
+confere o PDF.
 
 O valor declarado só entra como teste de **confiança**; o número oficial é
 sempre a soma dos itens extraídos.
@@ -456,8 +533,9 @@ antes de empacotar; o resultado vai no changelog da versão.
 
 ## Limitações conhecidas e próximos passos
 
-- **PDF escaneado (imagem)**: sem OCR integrado, a tabela não é lida
-  (ex.: Pinhalão PE 62/2026). PDF com fonte ilegível recebe ILEGÍVEL.
+- **OCR**: troca caracteres parecidos e pode perder o número de um item
+  (a linha some da sequência — o relatório lista os "Números ausentes").
+  A conferência é humana, item a item, por definição.
 - **Tabelas sem bordas**: seguem a leitura por âncoras, que ainda pode
   atribuir texto ao item vizinho em layouts atípicos; a whitelist cobre a
   unidade, a coluna *Confere* e a revisão humana cobrem o resto.

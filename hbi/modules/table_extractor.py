@@ -619,10 +619,26 @@ def _coletar_linhas(reader, pagina_inicio: int, pagina_fim: int | None) -> list[
 
     por_pagina: list[list[str]] = []
     tops_pagina: list[list[bool]] = []
-    for pagina in paginas:
+    # Memória por página: a escolha de tabela (_melhor_regiao) e a leitura em
+    # blocos voltam às mesmas páginas várias vezes. Em Nossa Sra. das Graças
+    # (314 págs.) cada volta relia o documento inteiro (~80 s) mais de dez
+    # vezes. O texto de uma página não muda: lê uma vez e guarda.
+    memoria = getattr(reader, "_hbi_linhas_por_pagina", None)
+    if memoria is None:
+        memoria = {}
+        try:
+            reader._hbi_linhas_por_pagina = memoria
+        except AttributeError:  # leitor que não aceita atributo: sem memória
+            pass
+    for n_pag, pagina in enumerate(paginas, start=pagina_inicio):
         # Ponto seguro de cancelamento: nada pela metade entre uma página e
         # a próxima, e é aqui que o tempo é gasto.
         cancelamento.checar()
+        if n_pag in memoria:
+            linhas_pg, marcas_pg = memoria[n_pag]
+            por_pagina.append(list(linhas_pg))
+            tops_pagina.append(list(marcas_pg))
+            continue
         limpa = sem_marca_dagua(pagina)
         # Além do texto, guarda a posição vertical de cada linha. Em tabelas
         # onde a linha de valores fica NO MEIO do bloco (descrição acima e
@@ -640,6 +656,7 @@ def _coletar_linhas(reader, pagina_inicio: int, pagina_fim: int | None) -> list[
             texto = limpa.extract_text() or ""
             por_pagina.append([ln.strip() for ln in texto.split("\n")])
             tops_pagina.append([])
+        memoria[n_pag] = (tuple(por_pagina[-1]), tuple(tops_pagina[-1]))
         # Libera o cache de objetos da página (chars, linhas, retângulos).
         # Sem isso o pdfplumber retém tudo até o fim do documento e o consumo
         # cresce linearmente com o número de páginas — o que estourava o
@@ -1350,9 +1367,9 @@ def _valores_declarados(caminho) -> set[float]:
     dos itens lidos fecha (o gate de consistência interna não vê o que não
     foi lido).
     """
-    from pypdf import PdfReader as _Rapido
+    from hbi.modules.pdf_reader import textos_pypdf
 
-    texto = "\n".join(pg.extract_text() or "" for pg in _Rapido(str(caminho)).pages)
+    texto = "\n".join(t or "" for t in textos_pypdf(caminho))
     texto = texto.replace("\n", " ")
     return {_to_float(m.group(1)) for m in _VALOR_DECLARADO.finditer(texto)}
 
@@ -1383,13 +1400,13 @@ def _paginas_com_cabecalho_de_valor(reader) -> tuple[list[int], int]:
     pesa no servidor com pouca CPU. Tabelas sem coluna de valor (a lista de
     quantidades do termo de referência) não podem ser a tabela de preços.
     """
-    from pypdf import PdfReader as _Rapido
+    from hbi.modules.pdf_reader import textos_pypdf
 
-    paginas = _Rapido(str(reader.caminho)).pages
+    paginas = textos_pypdf(reader.caminho)
     achadas = []
-    for n, pg in enumerate(paginas, start=1):
+    for n, texto in enumerate(paginas, start=1):
         cancelamento_checar()
-        ls = (pg.extract_text() or "").split("\n")
+        ls = (texto or "").split("\n")
         for j, ln in enumerate(ls):
             # o cabeçalho pode vir quebrado ("... QUANTIDAD" / "MÉDIA VALOR"):
             # a coluna de valor é procurada nele e nas duas linhas seguintes
@@ -1444,12 +1461,12 @@ def _lotes_em_titulo(reader) -> dict[int, int]:
 
     Leitura rápida (pypdf): basta o texto, sem posição de letras.
     """
-    from pypdf import PdfReader as _Rapido
+    from hbi.modules.pdf_reader import textos_pypdf
 
     achados: dict[int, int] = {}
-    for n, pg in enumerate(_Rapido(str(reader.caminho)).pages, start=1):
+    for n, texto in enumerate(textos_pypdf(reader.caminho), start=1):
         cancelamento_checar()
-        for m in _TITULO_LOTE_LINHA.finditer(pg.extract_text() or ""):
+        for m in _TITULO_LOTE_LINHA.finditer(texto or ""):
             achados.setdefault(int(m.group(1)), n)
     return achados
 
@@ -1632,7 +1649,41 @@ def _completar(cel, itens):
     return cel
 
 
-def _tentar_celulas(caminho, itens):
+def _uma_copia(cel):
+    """Se ``cel`` é a mesma tabela repetida por inteiro (2+ cópias com os
+    mesmos números, item a item), devolve a primeira cópia; senão None.
+
+    Cópias com quantidades diferentes (cota principal × cota reservada) não
+    são a mesma tabela e ficam de fora."""
+    if len(cel) < 6:
+        return None
+    primeiro = cel[0].item
+    inicios = [k for k, c in enumerate(cel) if c.item == primeiro
+               and (k == 0 or cel[k - 1].item != primeiro)]
+    if len(inicios) < 2:
+        return None
+    blocos = [cel[a:b] for a, b in zip(inicios, inicios[1:] + [len(cel)])]
+
+    # O leitor de células trata o reinício da numeração como lote novo, então
+    # o lote não entra na comparação; em compensação, cada cópia tem de ser
+    # grande (10+ itens) — dois lotes pequenos iguais podem existir de fato.
+    def chaves(b):
+        return [(c.item, round(c.quantidade, 3), round(c.valor_estimado, 4),
+                 round(c.valor_total, 2)) for c in b]
+
+    ref = chaves(blocos[0])
+    if len(ref) < 10 or len(set(ref)) != len(ref):
+        return None
+    if not all(chaves(b) == ref for b in blocos[1:]):
+        return None
+    copia = blocos[0]
+    if len({c.lote for c in copia}) == 1:
+        for c in copia:  # o "lote" era só o número da cópia
+            c.lote = None
+    return copia
+
+
+def _tentar_celulas(caminho, itens, lidas=None):
     """Leitura pelas células desenhadas, adotada só quando se prova melhor.
 
     Exige: conta fechando em 98%+ das linhas, numeração sem saltos e nenhuma
@@ -1644,6 +1695,8 @@ def _tentar_celulas(caminho, itens):
     from hbi.modules.cell_extractor import extrair_por_celulas, sequencia_ok
 
     cel, orfas = extrair_por_celulas(caminho)
+    if lidas is not None:
+        lidas[:] = cel
     if len(cel) < 3 or orfas or not sequencia_ok(cel):
         return None
     fecham = _linhas_que_fecham(cel)
@@ -1661,6 +1714,15 @@ def _tentar_celulas(caminho, itens):
                 log.info("Descrições relidas pelas células desenhadas: %d itens, mesmos "
                          "números (trecho de uma tabela repetida no documento).", len(trecho))
                 return _completar(trecho, itens)
+    # A tabela inteira aparece 2+ vezes, cópias idênticas nos números (TR e
+    # anexo da proposta, Nossa Sra. das Graças PE 42/2026: 509 itens × 2). A
+    # busca acima não casa quando a leitura por texto errou; fica uma cópia.
+    copia = _uma_copia(cel)
+    if copia is not None:
+        log.info("Tabela de itens repetida %d vez(es) no documento, cópias idênticas: "
+                 "usada a primeira (%d itens).", len(cel) // len(copia), len(copia))
+        cel = copia
+        fecham = _linhas_que_fecham(cel)
     # Tabela repetida que a busca de trecho acima não casou: mais itens aqui
     # seriam cópias (valor dobrado), nunca itens novos.
     chaves = [(c.item, round(c.quantidade, 3), round(c.valor_estimado, 4),
@@ -1684,6 +1746,92 @@ def _tentar_celulas(caminho, itens):
     return None
 
 
+# Uma descrição "comida" raramente vira outro texto inteiro: o comum é o
+# fim do item anterior colar no começo deste (ou o fim deste ir para o
+# próximo). Por isso a comparação mede as pontas: palavras sobrando ou
+# faltando no começo ou no fim em relação ao texto lido pelas bordas. A
+# semelhança geral fica alta (~0,9) nesses casos e não serviria de alarme.
+# Palavras sobrando/faltando numa ponta para contar como divergente. Com 4,
+# "APRESENTAR AMOSTRAS DO PRODUTO" no fim (o TR Retificado põe a frase numa
+# linha que as bordas não juntam à descrição) disparava em 51 itens.
+_PONTA_MAX = 5
+_LIMIAR_DESCRICAO = 0.5  # abaixo disto, são textos diferentes
+# Só compara quando as células acharam boa parte dos itens; uma leitura por
+# células que mal encontrou a tabela não é opinião confiável.
+_MIN_COBERTURA_CELULAS = 0.6
+
+
+def _palavras(txt: str) -> list[str]:
+    import unicodedata
+
+    t = unicodedata.normalize("NFKD", txt or "").encode("ascii", "ignore").decode()
+    return re.findall(r"[A-Z0-9]+", t.upper())
+
+
+def _divergencia(texto: str, borda: str) -> int:
+    """0 se as duas leituras do item concordam; senão, o tamanho (em
+    palavras) do maior pedaço sobrando ou faltando numa ponta (ou 999 quando
+    os textos nem se parecem)."""
+    from difflib import SequenceMatcher
+
+    a, b = _palavras(texto), _palavras(borda)
+    if not a or not b:
+        return 0  # sem texto de um lado não há o que comparar
+    # Produtos em série (cateter 14g/16g/18g, agulha 13x4,5/25x7) diferem
+    # num número no meio do texto: a descrição do vizinho fica quase igual
+    # em palavras. Os números, na ordem em que aparecem, têm de bater.
+    if re.findall(r"\d+", " ".join(a)) != re.findall(r"\d+", " ".join(b)):
+        return 998
+    sm = SequenceMatcher(None, a, b, autojunk=False)
+    if sm.ratio() < _LIMIAR_DESCRICAO:
+        return 999
+    blocos = [m for m in sm.get_matching_blocks() if m.size]
+    ini, fim = blocos[0], blocos[-1]
+    pontas = (ini.a, ini.b, len(a) - (fim.a + fim.size), len(b) - (fim.b + fim.size))
+    maior = max(pontas)
+    return maior if maior >= _PONTA_MAX else 0
+
+
+def marcar_descricoes_divergentes(itens, cel) -> list:
+    """Compara as descrições lidas por texto com as lidas pelas bordas.
+
+    Para cada item, procura nas células o mesmo número (e o mesmo lote,
+    quando houver) e fica com a descrição mais parecida — tabelas repetidas
+    no documento têm o mesmo número mais de uma vez. Itens cujo texto não
+    se parece com nenhum candidato recebem ``descricao_divergente``.
+
+    Retorna a lista de itens marcados. Não troca nenhum texto: a decisão é
+    de quem confere o PDF.
+    """
+    if not itens or not cel:
+        return []
+    por_num: dict = {}
+    for c in cel:
+        por_num.setdefault(c.item, []).append(c)
+    pares = []
+    for it in itens:
+        cands = por_num.get(it.item) or []
+        if it.lote is not None and any(c.lote == it.lote for c in cands):
+            cands = [c for c in cands if c.lote == it.lote]
+        if cands:
+            pares.append((it, min(_divergencia(it.descricao, c.descricao) for c in cands)))
+    if len(pares) < max(3, len(itens) * _MIN_COBERTURA_CELULAS):
+        return []
+    marcados = [it for it, r in pares if r]
+    # Um ou dois casos soltos costumam ser a célula (não o texto) que errou —
+    # quebra de página no meio da descrição, por exemplo. A partir de 3 o
+    # desacordo é padrão. (Uma proporção mínima, como 5%, escondia erros
+    # reais: Porto Amazonas, 8 de 365 com códigos perdidos e texto de outra
+    # coluna misturado.)
+    if len(marcados) < 3:
+        return []
+    for it in marcados:
+        it.descricao_divergente = True
+    log.warning("Descrições divergentes entre a leitura por texto e a leitura pelas bordas: "
+                "%d de %d itens comparados — conferir no PDF.", len(marcados), len(pares))
+    return marcados
+
+
 def melhor_extracao(reader, caminho=None):
     """Extrai os itens escolhendo a estratégia que der o resultado mais íntegro.
 
@@ -1699,10 +1847,21 @@ def melhor_extracao(reader, caminho=None):
 
 
 def _melhor_extracao_itens(reader, caminho=None):
+    lidas: list = []  # o que a leitura por células achou, adotada ou não
+    itens, extras = _escolher_extracao(reader, caminho, lidas)
+    # Leitura por células recusada (ou não tentada): ela ainda serve de
+    # segunda opinião. Se discordar das descrições de forma sistemática, os
+    # itens ficam marcados e o resultado cai para "conferir".
+    if itens and lidas and not any(itens[0] is c for c in lidas):
+        marcar_descricoes_divergentes(itens, lidas)
+    return itens, extras
+
+
+def _escolher_extracao(reader, caminho=None, lidas=None):
     itens, extras = _melhor_extracao_base(reader, caminho)
     if caminho is not None:
         try:
-            por_celula = _tentar_celulas(caminho, itens)
+            por_celula = _tentar_celulas(caminho, itens, lidas)
         except AnaliseCancelada:
             raise
         except Exception as exc:  # noqa: BLE001 — sem a etapa, segue a leitura atual

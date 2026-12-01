@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-tema="{{ tema }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,21 +11,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
 </head>
 <body>
-  <div class="topo">
-    <div class="marca">
-      <img src="{{ url_for('static', filename='hospmedic-simbolo-claro.png') }}"
-           alt="HospMedic — Produtos Hospitalares">
-      <span class="divisor"></span>
-      <span class="produto">
-        <span class="sigla">HBI</span>
-        <span class="full">HospMedic · Bid Intelligence</span>
-      </span>
-    </div>
-    <div class="sessao">
-      <span>{{ usuario }}</span>
-      <a href="{{ url_for('logout') }}">Sair</a>
-    </div>
-  </div>
+  {% include "_topo.html" %}
 
   <div class="wrap">
     {% with mensagens = get_flashed_messages(with_categories=true) %}
@@ -36,9 +22,7 @@
 
     <div class="cartao">
       <h2>Analisar um edital</h2>
-      <p class="sub">Envie o PDF do edital. A validação verifica os critérios de
-        participação; a análise completa também extrai a tabela de itens e gera
-        a planilha preenchida.</p>
+      <p class="sub">Envie o PDF do edital e escolha o tipo de análise. Passe o mouse no <strong>i</strong> para ver o que cada uma faz.</p>
 
       <form method="POST" action="{{ url_for('analisar') }}" enctype="multipart/form-data">
         <div class="campo">
@@ -53,18 +37,34 @@
         </div>
 
         <div class="campo">
-          <label>O que fazer</label>
+          <label>Tipo de análise:</label>
           <div class="modos">
             <div class="modo-op">
               <input type="radio" id="m-val" name="modo" value="validacao" checked>
               <label for="m-val">Só validação
-                <span class="desc">Rápido. Veredito GO / Revisar / No-Go com evidências.</span>
+                <span class="info" tabindex="0" aria-describedby="tip-val">i</span>
+                <span class="tip" role="tooltip" id="tip-val">Rápido. Lê as exigências do edital e dá o
+                  veredito GO / Revisar / No-Go, com o trecho do edital de cada critério. Não extrai os
+                  itens.</span>
               </label>
             </div>
             <div class="modo-op">
               <input type="radio" id="m-comp" name="modo" value="completo">
               <label for="m-comp">Análise completa
-                <span class="desc">Validação + extração de itens + planilha para baixar.</span>
+                <span class="info" tabindex="0" aria-describedby="tip-comp">i</span>
+                <span class="tip" role="tooltip" id="tip-comp">Validação + extração da tabela de itens
+                  (descrição, unidade, quantidade e valores) + planilha, espelho e relatório para
+                  baixar.</span>
+              </label>
+            </div>
+            <div class="modo-op">
+              <input type="radio" id="m-qtd" name="modo" value="quantidades">
+              <label for="m-qtd">Só itens e quantidades
+                <span class="info" tabindex="0" aria-describedby="tip-qtd">i</span>
+                <span class="tip" role="tooltip" id="tip-qtd">Para edital <strong>sem preço por
+                  item</strong>: lê item, descrição e a quantidade a ser contratada; os valores ficam em
+                  branco. Use só quando a tabela não trouxer valores: sem preço, o HBI não tem a conta
+                  quantidade × valor para conferir a leitura.</span>
               </label>
             </div>
           </div>
@@ -88,7 +88,7 @@
           {% for a in historico %}
           <tr class="clicavel" onclick="location.href='{{ url_for('historico', analise_id=a.id) }}'">
             <td><a href="{{ url_for('historico', analise_id=a.id) }}">{{ a.arquivo }}</a></td>
-            <td>{{ {"completo": "Completa", "validacao": "Validação", "lote": "Lote"}.get(a.modo, a.modo) }}</td>
+            <td>{{ {"completo": "Completa", "validacao": "Validação", "lote": "Lote", "quantidades": "Só quantidades"}.get(a.modo, a.modo) }}</td>
             <td>
               {% if a.veredito %}
                 <span class="selo {{ a.veredito }}">{{ a.veredito.replace("_","-") }}</span>

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-tema="{{ tema }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,27 +11,13 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
 </head>
 <body>
-  <div class="topo">
-    <div class="marca">
-      <img src="{{ url_for('static', filename='hospmedic-simbolo-claro.png') }}"
-           alt="HospMedic — Produtos Hospitalares">
-      <span class="divisor"></span>
-      <span class="produto">
-        <span class="sigla">HBI</span>
-        <span class="full">HospMedic · Bid Intelligence</span>
-      </span>
-    </div>
-    <div class="sessao">
-      <span>{{ usuario }}</span>
-      <a href="{{ url_for('logout') }}">Sair</a>
-    </div>
-  </div>
+  {% include "_topo.html" %}
 
   <div class="wrap">
     <div class="cartao">
       <h2>Resultado do lote</h2>
       <p class="sub">
-        {{ itens|length }} editais · {{ "Análise completa" if modo == "completo" else "Validação de critérios" }}
+        {{ itens|length }} editais · {{ {"completo": "Análise completa", "quantidades": "Só itens e quantidades (sem preço)"}.get(modo, "Validação de critérios") }}
         {% if criado_em %} · analisado em {{ criado_em[:10] }}{% endif %}
       </p>
       {% set erros = itens|selectattr("ok", "equalto", false)|list %}
@@ -52,7 +38,7 @@
       <table class="hist">
         <thead>
           <tr><th>Edital</th><th>Veredito</th>
-            {% if modo == "completo" %}<th class="num">Itens</th><th class="num">Soma (R$)</th><th>Extração</th>{% endif %}
+            {% if modo in ("completo", "quantidades") %}<th class="num">Itens</th><th class="num">Soma (R$)</th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -60,22 +46,30 @@
           {% if r.ok %}
           <tr class="clicavel" onclick="location.href='{{ url_for('historico', analise_id=r.analise_id) }}'">
             <td><a href="{{ url_for('historico', analise_id=r.analise_id) }}">{{ r.arquivo }}</a></td>
-            <td><span class="selo {{ r.veredito }}">{{ r.veredito.replace("_","-") }}</span></td>
-            {% if modo == "completo" %}
+            <td><span class="selo {{ r.veredito }}">{{ r.veredito.replace("_","-") }}</span>{% if r.ocr and r.ocr.paginas %} <span class="selo no_go" title="Lido por OCR: conferir item a item no PDF">OCR</span>{% endif %}{% if r.diag and r.diag.descricoes_divergentes %} <span class="selo no_go" title="Descrições de {{ r.diag.descricoes_divergentes|length }} item(ns) podem estar deslocadas: conferir no PDF">DESCRIÇÕES</span>{% endif %}</td>
+            {% if modo in ("completo", "quantidades") %}
             <td class="num">{{ r.itens if r.itens is not none else "—" }}</td>
             <td class="num">{{ "%.2f"|format(r.soma) if r.soma is not none else "—" }}</td>
-            <td>{% if r.diag %}<span class="selo {{ 'go' if r.diag.gate == 'CONFIAVEL' else 'revisar' }}">{{ r.diag.gate }}</span>{% else %}—{% endif %}</td>
             {% endif %}
           </tr>
           {% else %}
           <tr>
             <td>{{ r.arquivo }}</td>
-            <td colspan="{{ 4 if modo == 'completo' else 1 }}"><span class="selo no_go">erro</span> {{ r.erro }}</td>
+            <td colspan="{{ 3 if modo in ('completo', 'quantidades') else 1 }}"><span class="selo no_go">erro</span> {{ r.erro }}</td>
           </tr>
           {% endif %}
           {% endfor %}
         </tbody>
       </table>
+      {% set copiados = itens|selectattr("servidor")|selectattr("servidor.ok")|list %}
+      {% set tentados = itens|selectattr("servidor")|list %}
+      {% if tentados %}
+      <p class="servidor-status {{ 'ok' if copiados|length == tentados|length else 'falha' }}">
+        Copiados para o servidor: {{ copiados|length }} de {{ tentados|length }}.
+        {% if copiados|length < tentados|length %}Os que faltaram estão salvos neste computador: abra cada
+        um pelo histórico e use "Copiar de novo para o servidor".{% endif %}
+      </p>
+      {% endif %}
     </div>
   </div>
   <div class="rodape">

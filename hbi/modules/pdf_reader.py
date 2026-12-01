@@ -109,6 +109,10 @@ class PdfReader:
         partes = [(p.extract_text() or "") for p in paginas]
         return "\n".join(partes)
 
+    def textos_rapidos(self) -> list[str]:
+        """Texto (pypdf) de cada página, lido uma vez por arquivo e guardado."""
+        return textos_pypdf(self.caminho)
+
     def texto_rapido(self, limite_paginas: int | None = None) -> str:
         """Extrai o texto do documento inteiro com pypdf — bem mais rápido.
 
@@ -118,19 +122,10 @@ class PdfReader:
         equivalente para busca de termos. Não use quando precisar de
         posicionamento/coordenadas — para isso, ``texto_completo``/``paginas``.
         """
-        from pypdf import PdfReader as _PyPdf
-
         try:
-            leitor = _PyPdf(str(self.caminho))
-            paginas = leitor.pages
+            partes = textos_pypdf(self.caminho)
             if limite_paginas is not None:
-                paginas = paginas[:limite_paginas]
-            from hbi.utils import cancelamento
-
-            partes = []
-            for pg in paginas:
-                cancelamento.checar()  # ponto seguro: troca de página
-                partes.append(pg.extract_text() or "")
+                partes = partes[:limite_paginas]
             bruto = "\n".join(partes)
             # O pypdf frequentemente fragmenta o texto, colocando cada palavra
             # (ou o espaço entre elas) em sua própria linha:
@@ -158,3 +153,34 @@ class PdfReader:
             # Em caso de PDF problemático, cai para o extrator preciso.
             log.warning("texto_rapido falhou (%s); usando pdfplumber.", exc)
             return self.texto_completo(limite_paginas)
+
+
+# Validação, escolha de tabela e busca de títulos de lote liam o mesmo texto
+# (pypdf) do PDF inteiro, cada uma por conta própria: três leituras completas
+# (~25 s em 314 páginas). Agora é uma, guardada por arquivo. A chave inclui
+# tamanho e data de modificação: um PDF trocado com o mesmo nome é relido.
+_CACHE_PYPDF: dict = {}
+
+
+def textos_pypdf(caminho) -> list[str]:
+    from pypdf import PdfReader as _PyPdf
+
+    from hbi.utils import cancelamento
+
+    caminho = Path(caminho)
+    try:
+        st = caminho.stat()
+        chave = (str(caminho.resolve()), st.st_size, st.st_mtime_ns)
+    except OSError:
+        chave = None
+    if chave is not None and chave in _CACHE_PYPDF:
+        return _CACHE_PYPDF[chave]
+    partes = []
+    for pg in _PyPdf(str(caminho)).pages:
+        cancelamento.checar()  # ponto seguro: troca de página
+        partes.append(pg.extract_text() or "")
+    if chave is not None:
+        if len(_CACHE_PYPDF) >= 4:  # só os últimos arquivos; o resto sai
+            _CACHE_PYPDF.pop(next(iter(_CACHE_PYPDF)))
+        _CACHE_PYPDF[chave] = partes
+    return partes

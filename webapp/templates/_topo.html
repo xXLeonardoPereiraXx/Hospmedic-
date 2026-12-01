@@ -1,0 +1,79 @@
+{# Cabeçalho de todas as telas logadas: marca, usuário · versão, engrenagem
+   de configurações e sair. Logo abaixo, a faixa da análise em andamento. #}
+<div class="topo">
+  <div class="marca">
+    <img src="{{ url_for('static', filename='hospmedic-simbolo-claro.png') }}"
+         alt="HospMedic — Produtos Hospitalares">
+    <span class="divisor"></span>
+    <span class="produto">
+      <span class="sigla">HBI</span>
+      <span class="full">HospMedic · Bid Intelligence</span>
+    </span>
+  </div>
+  <div class="sessao">
+    <span>{{ usuario }} <span class="versao">· HBI v{{ versao_hbi }}</span></span>
+    <a class="icone-config" href="{{ url_for('configuracoes') }}" title="Configurações"
+       aria-label="Configurações">
+      <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+    </a>
+    <a href="{{ url_for('logout') }}">Sair</a>
+  </div>
+</div>
+{% if tarefa_ativa and not esconder_faixa_tarefa %}
+<div class="faixa-tarefa {{ tarefa_ativa.estado }}" id="faixa-tarefa" role="status"
+     data-id="{{ tarefa_ativa.id }}" data-arquivo="{{ tarefa_ativa.arquivo }}">
+  {% if tarefa_ativa.estado == 'processando' %}
+    <span class="ponto-animado" aria-hidden="true"></span>
+    <span class="texto">Analisando <strong>{{ tarefa_ativa.arquivo }}</strong>
+      <span class="etapa">— {{ tarefa_ativa.etapa }}</span></span>
+    <a href="{{ url_for('progresso', tarefa_id=tarefa_ativa.id) }}">Acompanhar</a>
+  {% elif tarefa_ativa.estado == 'pronto' %}
+    <span class="texto">Análise de <strong>{{ tarefa_ativa.arquivo }}</strong> concluída.</span>
+    <a href="{{ url_for('resultado', tarefa_id=tarefa_ativa.id) }}">Ver resultado</a>
+  {% else %}
+    <span class="texto">A análise de <strong>{{ tarefa_ativa.arquivo }}</strong> não terminou.</span>
+    <a href="{{ url_for('resultado', tarefa_id=tarefa_ativa.id) }}">Ver detalhes</a>
+  {% endif %}
+</div>
+{% if tarefa_ativa.estado == 'processando' %}
+<script>
+  /* A faixa acompanha a análise sem recarregar a tela. */
+  (function () {
+    const faixa = document.getElementById('faixa-tarefa');
+    const id = faixa.dataset.id;
+    async function olhar() {
+      try {
+        const r = await fetch(`/estado/${id}`);
+        if (!r.ok) return;
+        const d = await r.json();
+        if (d.estado === 'processando') {
+          const e = faixa.querySelector('.etapa');
+          if (e && d.etapa) e.textContent = '— ' + d.etapa;
+          setTimeout(olhar, 3000);
+        } else if (d.estado === 'pronto' || d.estado === 'erro') {
+          faixa.className = 'faixa-tarefa ' + d.estado;
+          faixa.querySelector('.ponto-animado')?.remove();
+          // nome do arquivo entra como texto, nunca como HTML
+          const t = faixa.querySelector('.texto');
+          const nome = document.createElement('strong');
+          nome.textContent = faixa.dataset.arquivo;
+          t.replaceChildren(
+            d.estado === 'pronto' ? 'Análise de ' : 'A análise de ', nome,
+            d.estado === 'pronto' ? ' concluída.' : ' não terminou.');
+          const a = faixa.querySelector('a');
+          a.href = `/resultado/${id}`;
+          a.textContent = d.estado === 'pronto' ? 'Ver resultado' : 'Ver detalhes';
+        } else {
+          faixa.remove();  // cancelada
+        }
+      } catch (e) { setTimeout(olhar, 5000); }
+    }
+    setTimeout(olhar, 3000);
+  })();
+</script>
+{% endif %}
+{% endif %}

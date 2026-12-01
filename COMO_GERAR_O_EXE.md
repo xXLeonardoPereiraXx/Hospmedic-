@@ -10,7 +10,8 @@ os editais não saem da empresa e o histórico fica guardado de verdade.
 1. Envie esta versão para o branch `main` do repositório (commit + push).
 2. O build começa sozinho. Acompanhe na aba **Actions**: aparece uma execução
    nova, com a data de hoje e o commit que você acabou de enviar.
-3. Em ~6 minutos, abra essa execução e baixe **HBI-1.0.3-windows** (o número é a versão) em "Artifacts".
+3. Em ~6 minutos, abra essa execução e baixe **HBI-<versão>-windows** (ex.: HBI-1.1.6-windows) em "Artifacts".
+   Se o número não for o da versão que você enviou, o código novo não subiu.
    O GitHub instala o OCR (Tesseract com português), roda os testes, compila,
    abre o .exe para conferir que ele responde e confere que o OCR foi embutido.
 
@@ -30,7 +31,7 @@ ele refaz o código antigo daquela execução (o commit dela), não o atual.
 4. Resultado: `dist\HBI\HBI.exe` e `dist\HBI-<versão>-windows.zip`.
 
 ## Como saber qual versão está rodando
-Antes de testar uma versão nova, feche todo HBI aberto (janela preta e, no
+A versão aparece no topo, ao lado de "HBI". Antes de testar uma versão nova, feche todo HBI aberto (janela preta e, no
 Gerenciador de Tarefas, qualquer HBI.exe) e descompacte o zip novo numa pasta
 nova. Se um HBI antigo ainda estiver aberto, o .exe novo só reabre o
 navegador no antigo.

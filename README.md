@@ -10,7 +10,7 @@ padrão da HospMedic e gera o **espelho de critérios em PDF** — mantendo a
 > operacionais sem substituir a decisão humana; simplicidade,
 > confiabilidade, rastreabilidade e evolução incremental.
 
-**Versão atual: 1.1.5.** A versão aparece no topo da tela, no relatório, no
+**Versão atual: 1.1.6.** A versão aparece no topo da tela, no relatório, no
 espelho e na planilha. Histórico em `VERSOES.md` e nos arquivos `CHANGELOG_*`.
 
 ---
@@ -60,7 +60,7 @@ computador), **interface web** (Flask, `webapp/`) e **CLI** (`main.py`).
 Passo a passo para gerar e distribuir em `COMO_GERAR_O_EXE.md`. Resumo:
 envie a versão ao GitHub; o workflow **Gerar HBI.exe**
 (`.github/workflows/gerar-exe.yml`) roda os testes, compila com PyInstaller
-(`hbi.spec`) e entrega o `HBI-<versão>-windows` (ex.: HBI-1.0.3-windows). Também dá para gerar no próprio
+(`hbi.spec`) e entrega o `HBI-<versão>-windows` (ex.: HBI-1.1.6-windows). Também dá para gerar no próprio
 Windows com `gerar_exe.bat`.
 
 O HBI.exe abre o navegador no próprio computador (127.0.0.1, sem login,
@@ -102,7 +102,7 @@ oficial é a **soma dos itens extraídos**.
 
 ```bash
 pip install pytest
-python -m pytest -q tests        # na raiz do projeto (96 testes na 1.1.5)
+python -m pytest -q tests        # na raiz do projeto (98 testes na 1.1.6)
 ```
 
 Os testes geram PDFs sintéticos com reportlab; não dependem dos editais.

@@ -10,6 +10,7 @@ sobem o último número (1.0.4); recurso novo visível ao cliente sobe o do meio
 
 | Versão | Nome antigo | Data | Principal mudança | Detalhes |
 |---|---|---|---|---|
+| 1.1.6 | — | 01/12/2026 | Logo/HBI clicável para o início; só "HBI" + versão no topo; área de envio deixa claro que aceita vários PDFs | CHANGELOG_1.1.6.md |
 | 1.1.5 | — | 30/11/2026 | Editais grandes até 3,5× mais rápidos; engrenagem de Configurações; tema claro/escuro; faixa da análise em andamento | CHANGELOG_1.1.5.md |
 | 1.1.4 | — | 30/11/2026 | Unidade do rótulo "Unid. Padrão" (UEL), de outra tabela do edital e herdada pelas cotas reservadas (Quitandinha); réguas de cabeçalho/rodapé e cabeçalhos repetidos na leitura pelas bordas | CHANGELOG_1.1.4.md |
 | 1.1.3 | — | 27/11/2026 | Tabela de itens repetida por inteiro no documento (TR + estudo técnico): usa uma cópia | CHANGELOG_1.1.3.md |

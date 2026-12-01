@@ -22,14 +22,15 @@
 
     <div class="cartao">
       <h2>Analisar um edital</h2>
-      <p class="sub">Envie o PDF do edital e escolha o tipo de análise. Passe o mouse no <strong>i</strong> para ver o que cada uma faz.</p>
+      <p class="sub">Envie o PDF do edital e escolha o tipo de análise.</p>
 
       <form method="POST" action="{{ url_for('analisar') }}" enctype="multipart/form-data">
         <div class="campo">
-          <label>Edital (PDF), vários editais ou um .zip</label>
+          <label>Edital (PDF) — um ou vários de uma vez</label>
           <div class="dropzone" id="dropzone">
             <div class="icone">⬆</div>
-            <div class="dz-texto">Clique para selecionar ou arraste aqui um PDF, vários PDFs ou um .zip</div>
+            <div class="dz-texto">Clique para selecionar ou arraste aqui um ou vários PDFs</div>
+            <div class="dz-dica">Cada edital entra no histórico separado. Também aceita um .zip.</div>
             <div class="dz-arquivo" id="dz-arquivo"></div>
             <input type="file" id="edital" name="edital" multiple required
                    accept=".pdf,.zip,application/pdf,application/zip">
@@ -122,7 +123,7 @@
       const zip = [...input.files].some(f => f.name.toLowerCase().endsWith('.zip'));
       if (!n) { nome.textContent = ''; btn.textContent = 'Analisar edital'; return; }
       nome.textContent = n === 1 ? input.files[0].name
-                                 : `${n} arquivos: ${[...input.files].map(f => f.name).join(', ')}`;
+                                 : `${n} editais: ${[...input.files].map(f => f.name).join(', ')}`;
       btn.textContent = (n > 1 || zip) ? 'Analisar editais' : 'Analisar edital';
     }
     input.addEventListener('change', mostrar);

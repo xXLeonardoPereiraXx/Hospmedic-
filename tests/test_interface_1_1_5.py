@@ -73,3 +73,23 @@ def test_faixa_nao_mostra_analise_de_outro_usuario(cliente):
         m.TAREFAS["t2"] = {"estado": "processando", "etapa": "", "arquivo": "x.pdf",
                            "usuario": "Outra", "modo": "completo", "criado_em": time.time()}
     assert 'id="faixa-tarefa"' not in c.get("/").get_data(as_text=True)
+
+
+# --- 1.1.6 -------------------------------------------------------------------
+
+def test_logo_leva_para_o_inicio_e_versao_fica_ao_lado_do_hbi(cliente):
+    c, m = cliente
+    html = c.get("/configuracoes").get_data(as_text=True)
+    topo = html.split('class="topo"')[1].split('class="sessao"')[0]
+    assert 'class="marca" href="/"' in topo
+    assert "Bid Intelligence" not in topo
+    assert f"v{m.VERSAO_HBI}" in topo                       # versão ao lado do HBI
+    sessao = html.split('class="sessao"')[1].split("</div>")[0]
+    assert "v" + m.VERSAO_HBI not in sessao                 # e não mais junto do usuário
+
+
+def test_tela_inicial_sem_texto_do_i_e_com_dica_de_varios_pdfs(cliente):
+    c, _ = cliente
+    html = c.get("/").get_data(as_text=True)
+    assert "Passe o mouse" not in html
+    assert "um ou vários PDFs" in html and "histórico separado" in html

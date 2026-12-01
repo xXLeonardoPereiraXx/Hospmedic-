@@ -1,17 +1,17 @@
 {# Cabeçalho de todas as telas logadas: marca, usuário · versão, engrenagem
    de configurações e sair. Logo abaixo, a faixa da análise em andamento. #}
 <div class="topo">
-  <div class="marca">
+  <a class="marca" href="{{ url_for('index') }}" title="Página inicial">
     <img src="{{ url_for('static', filename='hospmedic-simbolo-claro.png') }}"
          alt="HospMedic — Produtos Hospitalares">
     <span class="divisor"></span>
     <span class="produto">
       <span class="sigla">HBI</span>
-      <span class="full">HospMedic · Bid Intelligence</span>
+      <span class="versao-topo">v{{ versao_hbi }}</span>
     </span>
-  </div>
+  </a>
   <div class="sessao">
-    <span>{{ usuario }} <span class="versao">· HBI v{{ versao_hbi }}</span></span>
+    <span>{{ usuario }}</span>
     <a class="icone-config" href="{{ url_for('configuracoes') }}" title="Configurações"
        aria-label="Configurações">
       <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none"

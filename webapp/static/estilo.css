@@ -137,18 +137,22 @@ body {
 }
 .topo .marca {
   display: flex; align-items: center; gap: 14px;
+  color: inherit; text-decoration: none; border-radius: 8px;
 }
+.topo .marca:hover .sigla { color: #d8f0b5; }
+.topo .marca:focus-visible { outline: 2px solid #a9c1ee; outline-offset: 4px; }
 .topo .marca img { height: 30px; width: auto; display: block; }
 .topo .marca .divisor {
   width: 1px; height: 26px; background: rgba(255,255,255,.22);
 }
 .topo .marca .produto {
-  display: flex; flex-direction: column; line-height: 1.25;
+  display: flex; align-items: baseline; gap: 8px; line-height: 1;
 }
 .topo .marca .produto .sigla {
   font-weight: 700; font-size: 15px; letter-spacing: .08em; color: #fff;
 }
-.topo .marca .produto .full { color: #a9b8d2; font-weight: 500; font-size: 11.5px; }
+.topo .marca .produto .sigla { font-size: 17px; transition: color .15s; }
+.topo .marca .produto .versao-topo { color: #a9b8d2; font-weight: 500; font-size: 11.5px; }
 .topo .sessao { display: flex; align-items: center; gap: 16px; font-size: 13px; }
 .topo .sessao a { color: #a9b8d2; text-decoration: none; }
 .topo .sessao a:hover { color: #fff; text-decoration: underline; }
@@ -461,3 +465,6 @@ tr.clicavel:hover td { background: var(--hover); }
 .amostra-escuro i:first-child { background: #16264a; }
 .amostra-escuro i:last-child { background: #162033; border: 1px solid #2b3a56; }
 .acoes-config { margin-top: 18px; }
+
+/* 1.1.6 — dica da área de envio (vários PDFs de uma vez) */
+.dropzone .dz-dica { font-size: 12.5px; color: var(--tinta-suave); margin-top: 4px; opacity: .85; }
